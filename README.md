@@ -1,0 +1,61 @@
+# Hệ thống tuần tra
+
+Giao diện **Next.js**, dữ liệu và đăng nhập ở **Supabase**, ảnh ở **Cloudinary**, web chạy trên **GitHub Pages**.
+
+- Nhân viên (điện thoại): https://tranhoangk41.github.io/tuan-tra/
+- Quản lý (máy tính): https://tranhoangk41.github.io/tuan-tra/admin.html
+
+## Chạy trên máy của anh
+
+Cài [Node.js](https://nodejs.org) bản 22 trở lên, mở Terminal trong thư mục này:
+
+| Lệnh | Tác dụng |
+|---|---|
+| `npm install` | Cài thư viện, chỉ cần một lần |
+| `npm run demo` | Chạy với dữ liệu mẫu. Nên dùng khi sửa giao diện, vì không đụng dữ liệu thật |
+| `npm run dev` | Chạy với **dữ liệu thật** trên Supabase |
+| `npm run check` | Kiểm tra lỗi mã trước khi đưa lên |
+| `npm run build` | Dựng web ra thư mục `out/` |
+
+- `npm run demo`: mở http://localhost:3000 (điện thoại) và http://localhost:3000/admin (quản lý).
+- `npm run dev`: mở http://localhost:3000/tuan-tra và http://localhost:3000/tuan-tra/admin.
+
+Sửa file rồi lưu, trang tự cập nhật.
+
+## Muốn sửa gì thì mở file nào
+
+| Muốn sửa | File |
+|---|---|
+| Tên đơn vị, địa chỉ Supabase, nơi lưu ảnh | `src/lib/config.ts` |
+| Màu sắc, cỡ chữ, khoảng cách | `src/app/globals.css` (màu nằm ở đầu file) |
+| Tên trạng thái, mức độ, cách ghi ngày giờ | `src/lib/format.ts` |
+| App điện thoại | `src/components/mobile/` |
+| Form báo bất thường 3 bước | `src/components/mobile/report.tsx` |
+| Trang quản lý | `src/components/admin/` |
+| Trang Tổng quan | `src/components/admin/dashboard.tsx` |
+| Trang Tổng kết và so sánh | `src/components/admin/summary.tsx` |
+| Báo cáo tháng, dọn ảnh | `src/components/admin/archive.tsx` |
+| Đọc và ghi dữ liệu | `src/lib/db.ts` |
+| Tải ảnh lên, xem ảnh | `src/lib/photos.ts` |
+| Biểu tượng app | `public/icon.svg`, `public/icon-192.png`, `public/icon-512.png` |
+| Tiền tố địa chỉ web khi đổi tên kho hoặc dùng tên miền riêng | `next.config.ts` |
+
+## Đưa bản sửa lên web
+
+Đẩy mã lên nhánh `main`, GitHub tự dựng và đưa web lên. Xem tiến trình ở thẻ **Actions**.
+
+Cần bật một lần: **Settings › Pages › Source › GitHub Actions**.
+
+## Cloudinary
+
+Khóa bí mật không nằm trong kho này. Hàm `cloudinary` trên Supabase giữ khóa và ký cho từng ảnh.
+
+1. Supabase › Edge Functions › Secrets, thêm `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`.
+2. Supabase › Edge Functions, tạo hàm tên `cloudinary` và tắt **Verify JWT** (hàm tự kiểm tra đăng nhập).
+3. Trong `src/lib/config.ts`, đặt `photoStore: 'cloudinary'`.
+
+Muốn quay về kho ảnh Supabase thì đặt `photoStore: 'supabase'`. Ảnh đã lưu ở nơi nào vẫn xem được ở nơi đó.
+
+## Lưu ý
+
+Kho này là Public: không đưa API Secret, khóa `service_role` hay mật khẩu vào bất kỳ file nào.
