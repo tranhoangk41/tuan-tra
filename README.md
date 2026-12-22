@@ -50,7 +50,7 @@ Cần bật một lần: **Settings › Pages › Source › GitHub Actions**.
 
 Khóa bí mật không nằm trong kho này. Hàm `cloudinary` trên Supabase giữ khóa và ký cho từng ảnh.
 
-1. Supabase › Edge Functions › Secrets, thêm `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`.
+1. Supabase › Edge Functions › Secrets, thêm `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`. Hoặc thêm một dòng `CLOUDINARY_URL` dạng `cloudinary://API_KEY:API_SECRET@CLOUD_NAME` với khóa thật.
 2. Supabase › Edge Functions, tạo hàm tên `cloudinary` và tắt **Verify JWT** (hàm tự kiểm tra đăng nhập).
 3. Trong `src/lib/config.ts`, đặt `photoStore: 'cloudinary'`.
 
