@@ -3,6 +3,7 @@
 // ====================================================================
 import { isoDay, personName } from './format';
 import { loadUrls, uploadPhotos } from './photos';
+import { pushOff } from './push';
 import { callFn, fetchAll, q, sb, viErr } from './supabase';
 import type { Counts, Incident, IncidentFilter, Locations, LocTable, Me, Notification, User } from './types';
 
@@ -41,6 +42,7 @@ export const db = {
   async logout(): Promise<'admin' | 'home'> {
     const saved = localStorage.getItem(ADMIN_SESSION);
     localStorage.removeItem(ADMIN_SESSION);
+    if (!saved) await pushOff().catch(() => {}); // mất mạng vẫn cho đăng xuất
     await sb.auth.signOut({ scope: 'local' });
     if (!saved) return 'home';
     const { error } = await sb.auth.setSession(JSON.parse(saved));
@@ -145,5 +147,7 @@ export const db = {
     return count || 0;
   },
   notifications: () => q<Notification[]>(sb.from('notifications').select('*').eq('user_id', uid()).order('id', { ascending: false }).limit(100)),
+  /** Mã những người đã bật thông báo trên ít nhất một máy (chỉ quản lý xem được) */
+  pushUsers: () => q<string[]>(sb.rpc('push_users')),
   readAll: () => q(sb.from('notifications').update({ read: true }).eq('user_id', uid()).eq('read', false)),
 };

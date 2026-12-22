@@ -78,7 +78,7 @@ class Q {
   then(a, b) { return Promise.resolve(this.run()).then(a, b); }
 }
 const RPC = {
-  me: () => by('profiles', who), login_email: () => 'demo', password_changed: () => null, storage_usage: () => ({ mb: 38.2, files: 214 }),
+  me: () => by('profiles', who), login_email: () => 'demo', password_changed: () => null, push_users: () => db.profiles.filter((_, k) => k % 3).map(p => p.id), storage_usage: () => ({ mb: 38.2, files: 214 }),
   mark_photos_purged: ({ p_ids }) => { p_ids.forEach(id => by('incidents', id).photos_purged = true); db.photos = db.photos.filter(p => !p_ids.includes(p.incident_id)); },
   create_incident({ p }) {
     const id = nid('incidents'), n = v => v ? +v : null, t = iso(Date.now());

@@ -143,6 +143,7 @@ textarea { resize: vertical; display: block; }
 .actbox { background: var(--card); border: 1px solid var(--line); border-top: 3px solid var(--primary); border-radius: var(--radius); padding: 14px; margin: 16px 0; }
 details summary { cursor: pointer; padding: 12px 0 8px; font-weight: 500; color: var(--primary); }
 .note { display: flex; gap: 10px; align-items: flex-start; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; font-size: 14px; } .note .ic { color: var(--primary); margin-top: 1px; }
+.note.push { margin-bottom: 14px; } .mobile main > .note.push { margin: 12px; } .note.push .btn { margin-top: 8px; }
 
 /* ===== Biểu mẫu ===== */
 .form label.l { display: block; font-weight: 500; font-size: 14px; margin: 16px 0 6px; } .form label.l em { font-style: normal; color: var(--new); }

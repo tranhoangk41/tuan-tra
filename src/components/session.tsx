@@ -52,7 +52,11 @@ export function Session({ kind, children }: { kind: 'mobile' | 'desk'; children:
   const reloadUnread = useCallback(async () => { try { setUnread(await db.unread()); } catch { /* thử lại ở lần sau */ } }, []);
   useEffect(() => {
     if (view !== 'ready') return;
-    reloadUnread(); const t = setInterval(reloadUnread, 30000); return () => clearInterval(t);
+    reloadUnread(); const t = setInterval(reloadUnread, 30000);
+    // sw.js báo sang khi có thông báo đẩy, để số chưa đọc đổi ngay
+    const sw = navigator.serviceWorker;
+    sw?.addEventListener('message', reloadUnread);
+    return () => { clearInterval(t); sw?.removeEventListener('message', reloadUnread); };
   }, [view, reloadUnread]);
   const reloadLoc = useCallback(async () => { const loc = await db.locations(); setCtx(c => c && { ...c, loc }); }, []);
   const reloadUsers = useCallback(async () => { const users = await db.users(); setCtx(c => c && { ...c, users }); }, []);

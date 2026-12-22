@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { DEMO } from '@/lib/config';
 import { db } from '@/lib/db';
 import { errText } from '@/lib/format';
+import { useLoad } from '@/lib/hooks';
 import type { User } from '@/lib/types';
 import { toast } from '../overlays';
 import { openPage, useSession } from '../session';
@@ -13,6 +14,7 @@ import { Drawer } from './drawer';
 export function UsersPage() {
   const { me, users } = useSession();
   const [text, setText] = useState(''), [edit, setEdit] = useState<User | 'new' | null>(null);
+  const [pushed] = useLoad(db.pushUsers, []);
   const s = text.toLowerCase();
   const shown = users.filter(u => [u.full_name, u.employee_code, u.username, u.phone, u.department_name].some(x => (x || '').toLowerCase().includes(s)));
   const loginAs = async (u: User) => {
@@ -22,11 +24,11 @@ export function UsersPage() {
   return <>
     <PageHead title="Nhân viên và quyền" sub={`${users.filter(u => u.active).length} tài khoản đang hoạt động`}>
       <div className="search"><Search className="ic" /><input value={text} onChange={e => setText(e.target.value)} placeholder="Tìm mã NV, tên" aria-label="Tìm nhân viên" /></div><button className="btn primary" onClick={() => setEdit('new')}><UserPlus className="ic" />Cấp tài khoản</button></PageHead>
-    <div className="panel tw"><table className="tbl"><thead><tr><th>Họ tên</th><th>Mã NV</th><th>Tên đăng nhập</th><th>Số điện thoại</th><th>Bộ phận</th><th>Vai trò</th><th>Quyền</th><th>Trạng thái</th><th /></tr></thead>
+    <div className="panel tw"><table className="tbl"><thead><tr><th>Họ tên</th><th>Mã NV</th><th>Tên đăng nhập</th><th>Số điện thoại</th><th>Bộ phận</th><th>Vai trò</th><th>Quyền</th><th>Thông báo</th><th>Trạng thái</th><th /></tr></thead>
       <tbody>{shown.map(u => <tr key={u.id}><td><div className="row" style={{ flexWrap: 'nowrap' }}><Avatar name={u.full_name} /><b>{u.full_name}</b></div></td><td><span className="code">{u.employee_code}</span></td><td>{u.username}</td><td className="num">{u.phone}</td><td>{u.department_name}</td>
-        <td>{u.role === 'admin' ? 'Quản lý' : 'Nhân viên'}</td><td>{[u.can_report && 'Báo', u.can_handle && 'Cải thiện'].filter(Boolean).join(', ')}</td><td>{u.active ? <span className="badge st-resolved">Hoạt động</span> : <span className="badge st-closed">Đã khóa</span>}</td>
+        <td>{u.role === 'admin' ? 'Quản lý' : 'Nhân viên'}</td><td>{[u.can_report && 'Báo', u.can_handle && 'Cải thiện'].filter(Boolean).join(', ')}</td><td>{!pushed ? '' : pushed.includes(u.id) ? 'Đã bật' : <span className="muted">Chưa bật</span>}</td><td>{u.active ? <span className="badge st-resolved">Hoạt động</span> : <span className="badge st-closed">Đã khóa</span>}</td>
         <td className="nowrap" style={{ textAlign: 'right' }}>{u.id !== me.user.id && u.active && <button className="btn small ghost" onClick={() => loginAs(u)}><KeyRound className="ic s" />Đăng nhập thay</button>} <button className="btn small" onClick={() => setEdit(u)}>Sửa</button></td></tr>)}
-        {!shown.length && <tr><td colSpan={9} className="none">Không tìm thấy ai</td></tr>}</tbody></table></div>
+        {!shown.length && <tr><td colSpan={10} className="none">Không tìm thấy ai</td></tr>}</tbody></table></div>
     {edit && <UserForm u={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}
   </>;
 }

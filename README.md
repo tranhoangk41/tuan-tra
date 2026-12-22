@@ -37,6 +37,8 @@ Sửa file rồi lưu, trang tự cập nhật.
 | Báo cáo tháng, dọn ảnh | `src/components/admin/archive.tsx` |
 | Đọc và ghi dữ liệu | `src/lib/db.ts` |
 | Tải ảnh lên, xem ảnh | `src/lib/photos.ts` |
+| Nội dung ô nhắc bật thông báo | `src/components/push.tsx` |
+| Câu chữ trong thông báo | hàm `create_incident`, `add_update` trong SQL trên Supabase |
 | Biểu tượng app | `public/icon.svg`, `public/icon-192.png`, `public/icon-512.png` |
 | Tiền tố địa chỉ web khi đổi tên kho hoặc dùng tên miền riêng | `next.config.ts` |
 
@@ -57,6 +59,17 @@ Khóa bí mật không nằm trong kho này. Hàm `cloudinary` trên Supabase gi
 Nếu Cloudinary không nhận ảnh (khóa sai, hết hạn mức), app tự lưu ảnh đó ở Supabase để nhân viên vẫn báo được. Trang **Báo cáo tháng, dọn ảnh** sẽ ghi rõ lý do.
 
 Muốn quay về kho ảnh Supabase thì đặt `photoStore: 'supabase'`. Ảnh đã lưu ở nơi nào vẫn xem được ở nơi đó.
+
+## Thông báo về điện thoại
+
+Khi giao việc, điện thoại người nhận hiện thông báo dù không mở app. Mỗi người cần bấm **Bật thông báo** một lần trên máy của mình. iPhone phải thêm app vào màn hình chính trước (iOS 16.4 trở lên). Trang **Nhân viên và quyền** cho biết ai đã bật.
+
+Cài một lần trên Supabase:
+
+1. Edge Functions, tạo hàm tên `push` với mã trong `supabase/functions/push/index.ts`, tắt **Verify JWT** (hàm không nhận nội dung từ bên ngoài, chỉ gửi thông báo đang chờ).
+2. SQL Editor, chạy `supabase/thong-bao-day.sql`.
+
+Không cần thêm khóa nào: hàm tự tạo khóa và cất trong cơ sở dữ liệu.
 
 ## Lưu ý
 
