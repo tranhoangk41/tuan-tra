@@ -24,7 +24,8 @@ export function Delta({ cur, prev, lowerIsBetter = true, points }: { cur: number
   return <span className={`dl ${(lowerIsBetter ? d < 0 : d > 0) ? 'good' : 'bad'}`}>{d > 0 ? '▲' : '▼'} {text}</span>;
 }
 
-const niceMax = (n: number) => { if (n <= 4) return 4; const p = 10 ** Math.floor(Math.log10(n)); return [1, 2, 4, 6, 8, 10].map(k => k * p).find(k => k >= n)!; };
+/** Mốc trên cùng của trục, luôn chia chẵn cho 4 vạch */
+const niceMax = (n: number) => { for (let p = 4; ; p *= 10) for (const k of [1, 2, 3, 5, 7.5]) if (k * p >= n && Number.isInteger(k * p / 4)) return k * p; };
 
 /** Đường cộng dồn: kỳ này (đậm, có nền) chồng lên kỳ trước (nét đứt) */
 export function CompareLine({ cur, prev, curLabel, prevLabel, start }: { cur: number[]; prev: number[]; curLabel: string; prevLabel: string; start: Date }) {

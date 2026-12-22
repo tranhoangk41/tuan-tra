@@ -99,7 +99,7 @@ export async function reportData(loc: Locations, type: PeriodType, value: string
 export type ReportData = Awaited<ReturnType<typeof reportData>>;
 
 export const pct = (x: number | null) => x == null ? '–' : Math.round(x * 100) + '%';
-export const hoursText = (h: number | null) => h == null ? '–' : h < 24 ? h.toFixed(1) + ' giờ' : (h / 24).toFixed(1) + ' ngày';
+export const hoursText = (h: number | null) => h == null ? '–' : h < 1 ? Math.round(h * 60) + ' phút' : h < 24 ? h.toFixed(1) + ' giờ' : (h / 24).toFixed(1) + ' ngày';
 
 /** Nhận xét tự động. Mỗi câu là các đoạn [chữ, in đậm?] */
 export function remarks(R: ReportData): [string, boolean?][][] {
