@@ -1,5 +1,6 @@
 'use client';
 import { createContext, useCallback, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { cacheClear, cacheGet, cacheSet } from '@/lib/cache';
 import { BASE, CONFIG, DEMO } from '@/lib/config';
 import { db } from '@/lib/db';
 import { errText } from '@/lib/format';
@@ -19,17 +20,30 @@ export function openPage(page: 'admin' | 'mobile' | 'home') {
   location.href = page === 'admin' ? ADMIN : page === 'mobile' ? `${BASE}/#mobile` : `${BASE}/`;
 }
 
+type Boot = Pick<Ctx, 'me' | 'loc' | 'users'>;
+const BOOT = '@boot';
+
 type View = 'loading' | 'login' | 'password' | 'ready';
 
 /** Kiểm tra đăng nhập, tải danh mục rồi mới hiện giao diện bên trong */
 export function Session({ kind, children }: { kind: 'mobile' | 'desk'; children: ReactNode }) {
   const [view, setView] = useState<View>('loading');
-  const [ctx, setCtx] = useState<Pick<Ctx, 'me' | 'loc' | 'users'> | null>(null);
+  const [ctx, setCtx] = useState<Boot | null>(null);
   const [unread, setUnread] = useState(0);
 
+  // Lần mở trước đã vào được thì hiện app ngay bằng dữ liệu đã lưu; start() vẫn kiểm tra lại với máy chủ
+  const fast = useCallback(() => {
+    if (DEMO) return false;
+    const b = cacheGet<Boot>(BOOT);
+    if (!b || b.me.impersonating !== db.impersonating()) return false;
+    const manager = b.me.user.role === 'admin' && !b.me.impersonating;
+    if (kind === 'desk' ? !manager : manager && innerWidth >= 900 && !location.hash.includes('mobile')) return false;
+    db.restore(b.me); setCtx(b); setView('ready');
+    return true;
+  }, [kind]);
   const start = useCallback(async () => {
     const me = await db.me();
-    if (!me) return setView('login');
+    if (!me) { cacheClear(); return setView('login'); }
     if (!me.user.active) { await db.logout(); toast('Tài khoản đã bị khóa', true); return setView('login'); }
     if (me.user.must_change_password && !me.impersonating) { setCtx({ me, loc: null!, users: [] }); return setView('password'); }
     const manager = me.user.role === 'admin' && !me.impersonating;
@@ -39,9 +53,9 @@ export function Session({ kind, children }: { kind: 'mobile' | 'desk'; children:
       if (kind === 'mobile' && manager && innerWidth >= 900 && !location.hash.includes('mobile')) return location.replace(ADMIN);
     }
     const [loc, users] = await Promise.all([db.locations(), db.users()]);
-    setCtx({ me, loc, users }); setView('ready');
+    cacheSet(BOOT, { me, loc, users }); setCtx({ me, loc, users }); setView('ready');
   }, [kind]);
-  const boot = useCallback(() => { start().catch(e => { toast(errText(e), true); setView('login'); }); }, [start]);
+  const boot = useCallback(() => { const shown = fast(); start().catch(e => { toast(errText(e), true); if (!shown) setView('login'); }); }, [start, fast]);
 
   useEffect(() => {
     boot();
@@ -65,7 +79,7 @@ export function Session({ kind, children }: { kind: 'mobile' | 'desk'; children:
     try { const to = await db.logout(); if (to === 'home' && kind === 'mobile') { history.replaceState(null, '', location.pathname); location.reload(); } else openPage(to); } catch (e) { toast(errText(e), true); }
   }, [kind]);
 
-  if (view === 'loading') return <p className="pad muted">Đang tải...</p>;
+  if (view === 'loading') return <div className="boot" role="status" aria-label="Đang tải"><img src={`${BASE}/icon.svg`} alt="" /><i /></div>;
   if (view === 'login') return <Login onDone={boot} />;
   if (view === 'password') return <FirstPassword me={ctx!.me} onDone={boot} onLogout={logout} />;
   return <SessionContext.Provider value={{ ...ctx!, unread, reloadLoc, reloadUsers, reloadUnread, logout }}>{children}</SessionContext.Provider>;

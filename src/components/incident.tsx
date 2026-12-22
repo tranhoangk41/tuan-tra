@@ -4,11 +4,11 @@ import { Archive, Camera, Check, CircleCheck, Image as ImageIcon, MessageSquare,
 import { useEffect, useState, type ReactNode } from 'react';
 import { db } from '@/lib/db';
 import { errText, fmtDate, fmtTime, isOpen, isOverdue, locText, STATUS } from '@/lib/format';
-import { compress, fullUrl, thumbUrl } from '@/lib/photos';
+import { compress, fullUrl } from '@/lib/photos';
 import type { Incident, Status, User } from '@/lib/types';
 import { ask, toast, viewPhoto } from './overlays';
 import { useSession } from './session';
-import { Avatar, SeverityMark, StatusBadge } from './ui';
+import { Avatar, Photo, SeverityMark, StatusBadge } from './ui';
 
 // ---------- Chọn ảnh ----------
 export async function readPhotos(input: HTMLInputElement, have: File[]): Promise<File[]> {
@@ -47,7 +47,7 @@ export function UserTagger({ users, value, onChange }: { users: User[]; value: s
 
 // ---------- Xem chi tiết ----------
 const Shots = ({ paths, small }: { paths: string[]; small?: boolean }) => <div className={`shots ${small ? 'sm' : ''}`}>
-  {paths.map((p, k) => <button key={p + k} type="button" className="shot" onClick={() => viewPhoto(fullUrl(p))}><img src={small ? thumbUrl(p) : fullUrl(p)} alt="Ảnh bất thường" loading="lazy" /></button>)}</div>;
+  {paths.map((p, k) => <button key={p + k} type="button" className="shot" onClick={() => fullUrl(p) && viewPhoto(fullUrl(p))}><Photo path={p} full={!small} alt="Ảnh bất thường" /></button>)}</div>;
 export function BeforeAfter({ i }: { i: Incident }) {
   if (i.photos_purged) return <div className="note"><Archive className="ic" /><span>Ảnh của bất thường này đã được lưu vào file báo cáo tháng và xóa khỏi hệ thống.</span></div>;
   const side = (title: string, list: string[], none: string) => <div><h4>{title}<span>{list.length ? `${list.length} ảnh` : ''}</span></h4>

@@ -13,5 +13,6 @@ const config: NextConfig = {
   agentRules: false,           // không tự sinh file AGENTS.md
   experimental: { agentUpgrade: false },
   images: { unoptimized: true },
+  turbopack: { resolveAlias: { '@supabase/realtime-js': './src/stubs/realtime.ts' } }, // bỏ phần không dùng cho nhẹ
 };
 export default config;

@@ -1,6 +1,7 @@
 // ====================================================================
 //  Toàn bộ việc đọc / ghi dữ liệu Supabase nằm trong file này
 // ====================================================================
+import { cacheClear } from './cache';
 import { isoDay, personName } from './format';
 import { loadUrls, uploadPhotos } from './photos';
 import { pushOff } from './push';
@@ -25,13 +26,20 @@ export function norm(i: any): Incident {
   };
 }
 
+/** Hiện nội dung trước, ảnh tự hiện khi có link */
+const showPhotos = (paths: (string | undefined)[]) => { loadUrls(paths).catch(e => console.warn('Không lấy được link ảnh:', e)); };
+
 export const db = {
   // ---------- Đăng nhập ----------
   async login(key: string, password: string) {
     const email = await q<string>(sb.rpc('login_email', { p_key: key }));
     if (!email) throw new Error('Sai tên đăng nhập hoặc mật khẩu');
+    cacheClear();
     await q(sb.auth.signInWithPassword({ email, password }));
   },
+  /** Dùng lại thông tin đăng nhập đã lưu trên máy để mở app ngay, me() kiểm tra lại sau */
+  restore(saved: Me) { me = saved; },
+  impersonating: () => !!localStorage.getItem(ADMIN_SESSION),
   async me(): Promise<Me | null> {
     const { data: { session } } = await sb.auth.getSession();
     if (!session) return (me = null);
@@ -41,6 +49,7 @@ export const db = {
   /** Đăng xuất. Nếu đang đăng nhập thay thì quay lại quản lý; trả về trang cần mở tiếp. */
   async logout(): Promise<'admin' | 'home'> {
     const saved = localStorage.getItem(ADMIN_SESSION);
+    cacheClear();
     localStorage.removeItem(ADMIN_SESSION);
     if (!saved) await pushOff().catch(() => {}); // mất mạng vẫn cho đăng xuất
     await sb.auth.signOut({ scope: 'local' });
@@ -52,6 +61,7 @@ export const db = {
     const { data: { session } } = await sb.auth.getSession();
     const { token_hash } = await callFn<{ token_hash: string }>('admin-users', { action: 'impersonate', user_id: userId });
     const keep = { access_token: session!.access_token, refresh_token: session!.refresh_token };
+    cacheClear();
     localStorage.setItem(ADMIN_SESSION, JSON.stringify(keep));
     let { error } = await sb.auth.verifyOtp({ token_hash, type: 'email' });
     if (error) ({ error } = await sb.auth.verifyOtp({ token_hash, type: 'magiclink' }));
@@ -117,18 +127,18 @@ export const db = {
       r = r.in('id', ids.length ? ids : [0]);
     }
     const rows = (await q<any[]>(r)).map(norm);
-    await loadUrls(rows.map(i => i.thumb));
+    showPhotos(rows.map(i => i.thumb));
     return rows;
   },
   async incident(id: number | string): Promise<Incident> {
     const i = norm(await q(sb.from('incidents').select(INC_COLS + ', updates(*, user:profiles(full_name, employee_code))').eq('id', id).single()));
     i.updates = i.updates.map((u: any) => ({ ...u, full_name: u.user?.full_name, employee_code: u.user?.employee_code, photos: i.photos.filter(p => p.update_id === u.id).map(p => p.path) })).sort((a, b) => a.id - b.id);
-    await loadUrls(i.photos.map(p => p.path));
+    showPhotos(i.photos.map(p => p.path));
     await sb.from('notifications').update({ read: true }).eq('user_id', uid()).eq('incident_id', id);
     return i;
   },
   async createIncident(data: object, before: File[], after: File[]): Promise<number> {
-    const photos = await uploadPhotos(before, uid()), after_photos = await uploadPhotos(after, uid());
+    const [photos, after_photos] = await Promise.all([uploadPhotos(before, uid()), uploadPhotos(after, uid())]);
     return q(sb.rpc('create_incident', { p: { ...data, photos, after_photos } }));
   },
   async addUpdate(id: number, note: string, status: string, assignees: string[], files: File[]) {

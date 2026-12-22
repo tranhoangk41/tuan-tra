@@ -20,6 +20,11 @@ export const isoDay = (d: Date = new Date()) => d.toLocaleDateString('sv-SE');
 export const isoMonth = (d: Date = new Date()) => isoDay(d).slice(0, 7);
 export const isOpen = (i: Pick<Incident, 'status'>) => i.status === 'new' || i.status === 'in_progress';
 export const isOverdue = (i: Pick<Incident, 'status' | 'due_date'>) => isOpen(i) && !!i.due_date && i.due_date < isoDay();
+/** Còn bao nhiêu ngày tới hạn: "Trễ 3 ngày", "Hôm nay", "Còn 2 ngày" */
+export function dueText(due: string) {
+  const d = Math.round((+new Date(due + 'T00:00:00') - +new Date(isoDay() + 'T00:00:00')) / 864e5);
+  return d < 0 ? `Trễ ${-d} ngày` : d ? `Còn ${d} ngày` : 'Hôm nay';
+}
 export const code = (id: number | string) => '#' + String(id).padStart(4, '0');
 export const locText = (i: Incident) => [i.zone_name, i.building_name, i.floor_name].filter(Boolean).join(' › ') + (i.location_note ? ` (${i.location_note})` : '');
 export const personName = (p?: { full_name: string; employee_code: string | null } | null) => p ? p.full_name + (p.employee_code ? ` (${p.employee_code})` : '') : '';

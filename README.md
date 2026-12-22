@@ -37,6 +37,9 @@ Sửa file rồi lưu, trang tự cập nhật.
 | Báo cáo tháng, dọn ảnh | `src/components/admin/archive.tsx` |
 | Đọc và ghi dữ liệu | `src/lib/db.ts` |
 | Tải ảnh lên, xem ảnh | `src/lib/photos.ts` |
+| Biểu đồ (đường, cột, bản đồ nhiệt) | `src/components/admin/charts.tsx` |
+| Số liệu cho trang Tổng kết | `src/lib/report.ts` |
+| Lưu tạm trên máy để mở app nhanh | `src/lib/cache.ts`, `public/sw.js` |
 | Nội dung ô nhắc bật thông báo | `src/components/push.tsx` |
 | Câu chữ trong thông báo | hàm `create_incident`, `add_update` trong SQL trên Supabase |
 | Biểu tượng app | `public/icon.svg`, `public/icon-192.png`, `public/icon-512.png` |

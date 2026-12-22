@@ -45,8 +45,9 @@ function seedInc(created, status, k, sev, due) {
   if (status === 'closed') up(rep, 'Đạt yêu cầu.', 'closed', resolved + H / 4);
 }
 const SEV = ['normal', 'normal', 'normal', 'low', 'high'];
-[[150, 5], [120, 7], [90, 6], [60, 9]].forEach(([d, n]) => { for (let k = 0; k < n; k++) seedInc(now - (d - k * 3) * D, 'closed', Math.floor(rnd() * 8), pick(SEV)); });
-for (let k = 0; k < 14; k++) seedInc(now - (44 - k * 2.6) * D, 'closed', Math.floor(rnd() * 8), pick(SEV));
+const anyHour = () => Math.floor(rnd() * 14 - 7) * H;
+[[380, 9], [350, 8], [320, 11], [290, 7], [260, 9], [230, 12], [200, 8], [170, 10], [140, 7], [110, 11], [80, 13]].forEach(([d, n]) => { for (let k = 0; k < n; k++) seedInc(now - (d - k * 2.4) * D + anyHour(), 'closed', Math.floor(rnd() * 8), pick(SEV)); });
+for (let k = 0; k < 26; k++) seedInc(now - (50 - k * 1.6) * D + anyHour(), 'closed', Math.floor(rnd() * 8), pick(SEV));
 [[8, 'closed', 4, 'low'], [7.5, 'closed', 6, 'normal'], [6.6, 'new', 5, 'normal', -3], [6, 'closed', 0, 'high'], [5.2, 'in_progress', 2, 'high', -1], [4.6, 'resolved', 7, 'normal'], [3.4, 'closed', 6, 'normal'], [3.2, 'resolved', 4, 'low'], [2.3, 'in_progress', 7, 'normal', 1], [1.6, 'resolved', 1, 'high'], [1.1, 'in_progress', 4, 'low', 2], [.7, 'new', 6, 'normal', 1], [.2, 'in_progress', 0, 'high', 0], [.08, 'new', 3, 'urgent', 0], [.03, 'new', 1, 'high', 1]].forEach(([d, s, k, v, due]) => seedInc(now - d * D, s, k, v, due == null ? undefined : now + due * D));
 const note = (user_id, incident_id, message, at, read = false) => db.notifications.push({ id: nid('notifications'), user_id, incident_id, message, created_at: iso(at), read });
 

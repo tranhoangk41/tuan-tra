@@ -5,6 +5,8 @@
 //    <user>/<tháng>/..  ảnh nằm ở kho Supabase (ảnh cũ)
 //  Khóa bí mật Cloudinary KHÔNG có ở đây: hàm "cloudinary" trên Supabase ký giúp từng lần.
 // ====================================================================
+import { useSyncExternalStore } from 'react';
+import { cacheGet, cacheSet } from './cache';
 import { CONFIG, DEMO } from './config';
 import { callFn, q, sb } from './supabase';
 
@@ -50,14 +52,26 @@ async function upload(f: File, userId: string): Promise<string> {
 }
 export async function uploadPhotos(files: File[], userId: string): Promise<string[]> {
   const out: string[] = [];
-  for (const f of files) out.push(await upload(f, userId));
+  for (const part of chunks(files, 3)) out.push(...await Promise.all(part.map(f => upload(f, userId)))); // 3 ảnh cùng lúc
   return out;
 }
 
-// Link xem ảnh: giữ trong bộ nhớ, ảnh Supabase hết hạn sau 1 giờ nên lấy lại sau 50 phút
-const URLS = new Map<string, { full: string; thumb: string; at: number }>();
+// Link xem ảnh. Ảnh Supabase hết hạn sau 1 giờ nên lấy lại sau 50 phút; link Cloudinary giữ 12 giờ, cả khi đóng app.
+interface Url { full: string; thumb: string; at: number }
+const KEEP = '@urls', TTL = (p: string) => isCld(p) ? 12 * 3600e3 : 50 * 60e3;
+const URLS = new Map<string, Url>();
+const listeners = new Set<() => void>();
+let version = 0;
+const changed = () => { version++; listeners.forEach(f => f()); };
+const subscribe = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
+/** Component gọi hàm này sẽ tự vẽ lại khi có link ảnh mới */
+export const useUrls = () => useSyncExternalStore(subscribe, () => version, () => 0);
+/** Ảnh không mở được (link cũ): bỏ link và lấy lại */
+export function refreshUrl(p: string) { URLS.delete(p); return loadUrls([p]); }
 export async function loadUrls(paths: (string | undefined)[]) {
-  const need = [...new Set(paths.filter((p): p is string => !!p && Date.now() - (URLS.get(p)?.at ?? 0) > 50 * 60e3))];
+  if (!URLS.size) cacheGet<[string, Url][]>(KEEP)?.forEach(([p, u]) => URLS.set(p, u));
+  const need = [...new Set(paths.filter((p): p is string => !!p && Date.now() - (URLS.get(p)?.at ?? 0) > TTL(p)))];
+  if (!need.length) return;
   const at = Date.now();
   await Promise.all([
     ...chunks(need.filter(p => !isCld(p)), 100).map(async part => {
@@ -68,8 +82,10 @@ export async function loadUrls(paths: (string | undefined)[]) {
       const { urls } = await callFn<{ urls: Record<string, { full: string; thumb: string }> }>('cloudinary', { action: 'urls', ids: part.map(p => p.slice(CLD.length)) })
         .catch(e => { console.warn('Không lấy được link ảnh Cloudinary:', e); return { urls: {} as Record<string, { full: string; thumb: string }> }; }); // thiếu ảnh vẫn xem được nội dung
       Object.entries(urls).forEach(([id, u]) => URLS.set(CLD + id, { ...u, at }));
+      cacheSet(KEEP, [...URLS].filter(([p]) => isCld(p)).slice(-300));
     }),
   ]);
+  changed();
 }
 export const fullUrl = (p: string) => URLS.get(p)?.full ?? '';
 export const thumbUrl = (p?: string) => (p && URLS.get(p)?.thumb) || '';

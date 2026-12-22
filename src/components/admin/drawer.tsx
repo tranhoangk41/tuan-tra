@@ -23,7 +23,7 @@ export function Drawer({ title, onClose, children }: { title: ReactNode; onClose
 /** Chi tiết một bất thường; onChanged chạy khi có thay đổi để trang phía sau tải lại */
 export function IncidentDrawer({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
   const { reloadUnread } = useSession();
-  const [i, reload] = useLoad(async () => { const x = await db.incident(id); reloadUnread(); return x; }, [id]);
+  const [i, reload] = useLoad(async () => { const x = await db.incident(id); reloadUnread(); return x; }, [id], 'i/' + id);
   const remove = async () => {
     if (!i || !await ask({ title: 'Xóa hẳn bất thường này?', text: 'Cả dữ liệu và ảnh sẽ bị xóa, không lấy lại được.', ok: 'Xóa hẳn', danger: true })) return;
     try { await removePhotos(i.photos.map(p => p.path)); await db.deleteIncident(i.id); toast('Đã xóa'); onClose(); onChanged(); }

@@ -34,8 +34,8 @@ export function MobileApp() {
       {deep ? <button className="back" aria-label="Quay lại" onClick={() => history.length > 1 ? history.back() : go('home')}><ChevronLeft className="ic" /></button> : <img src={`${BASE}/icon.svg`} alt="" />}
       <b>{page === 'i' ? `Bất thường ${code(id ?? '')}` : TITLES[page]}</b><a href="#me" aria-label="Tài khoản"><Avatar name={me.user.full_name} /></a></header>
     <main id="view">
-      {['home', 'mine', 'noti'].includes(page) && <PushCard />}
-      {page === 'home' && <IncidentList key="home" status={status} setStatus={setStatus} />}
+      {['mine', 'noti'].includes(page) && <PushCard />}
+      {page === 'home' && <IncidentList key="home" status={status} setStatus={setStatus}><PushCard /></IncidentList>}
       {page === 'mine' && <IncidentList key="mine" mine status={status} setStatus={setStatus} />}
       {page === 'new' && <Report key={quick.n} initial={quick.files} onSent={() => setQuick(q => ({ n: q.n, files: [] }))} />}
       {page === 'noti' && <Notifications />}
