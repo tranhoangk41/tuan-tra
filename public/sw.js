@@ -10,11 +10,12 @@ self.addEventListener('fetch', e => {
 });
 
 // Thông báo đẩy: hiện trên màn hình dù app đang đóng, bấm vào thì mở đúng bất thường đó.
+// silent: false là bắt buộc để iPhone có tiếng và rung; vibrate dành cho Android.
 self.addEventListener('push', e => {
   let d = {};
   try { d = e.data.json(); } catch { /* không có nội dung */ }
   e.waitUntil(Promise.all([
-    self.registration.showNotification('Tuần tra', { body: d.body || 'Có thông báo mới', tag: d.tag, icon: 'icon-192.png', data: d.url || './#noti' }),
+    self.registration.showNotification('Tuần tra', { body: d.body || 'Có thông báo mới', tag: d.tag, icon: 'icon-192.png', silent: false, vibrate: [200, 100, 200], data: d.url || './#noti' }),
     self.clients.matchAll({ type: 'window' }).then(ws => ws.forEach(w => w.postMessage('noti'))),
   ]));
 });
