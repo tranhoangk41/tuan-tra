@@ -16,11 +16,11 @@ export function Tooltip() {
 export const Legend = ({ items }: { items: [string, string][] }) => <div className="legend">{items.map(([cls, text]) => <span key={cls}><i className={cls} />{text}</span>)}</div>;
 
 /** Chênh lệch so với kỳ trước. lowerIsBetter: giảm là tốt (màu xanh). points: hai số là tỉ lệ, hiện theo điểm % */
-export function Delta({ cur, prev, lowerIsBetter = true, points }: { cur: number | null; prev: number | null; lowerIsBetter?: boolean; points?: boolean }) {
+export function Delta({ cur, prev, lowerIsBetter = true, points, short }: { cur: number | null; prev: number | null; lowerIsBetter?: boolean; points?: boolean; short?: boolean }) {
   if (cur == null || prev == null) return null;
   const d = points ? Math.round(cur * 100) - Math.round(prev * 100) : cur - prev;
-  if (Math.abs(d) < 1e-9) return <span className="dl eq">= không đổi</span>;
-  const text = points ? `${Math.abs(d)} điểm %` : `${Number.isInteger(d) ? Math.abs(d) : Math.abs(d).toFixed(1)}${prev ? ` (${Math.round(Math.abs(d) / prev * 100)}%)` : ''}`;
+  if (Math.abs(d) < 1e-9) return <span className="dl eq">{short ? '=' : '= không đổi'}</span>;
+  const text = points ? `${Math.abs(d)} điểm${short ? '' : ' %'}` : `${Number.isInteger(d) ? Math.abs(d) : Math.abs(d).toFixed(1)}${prev && !short ? ` (${Math.round(Math.abs(d) / prev * 100)}%)` : ''}`;
   return <span className={`dl ${(lowerIsBetter ? d < 0 : d > 0) ? 'good' : 'bad'}`}>{d > 0 ? '▲' : '▼'} {text}</span>;
 }
 
@@ -34,7 +34,7 @@ export function CompareLine({ cur, prev, curLabel, prevLabel, start }: { cur: nu
   const X = (k: number) => k / (len - 1) * 100, Y = (n: number) => 100 - n / max * 100;
   const path = (a: number[]) => a.map((n, k) => `${k ? 'L' : 'M'}${X(k).toFixed(2)} ${Y(n).toFixed(2)}`).join('');
   const day = (k: number) => { const d = new Date(start); d.setDate(d.getDate() + k); return d; };
-  const long = len > 40, ticks = long ? Array.from({ length: Math.round(len / 30.4) }, (_, k) => { const d = new Date(start.getFullYear(), start.getMonth() + k, 1); return [Math.round((+d - +start) / 864e5), `Thg ${d.getMonth() + 1}`] as const; })
+  const long = len > 40, ticks = long ? Array.from({ length: Math.round(len / 30.4) }, (_, k) => { const d = new Date(start.getFullYear(), start.getMonth() + k, 1); return [Math.round((+d - +start) / 864e5), `${len > 100 ? '' : 'Tháng '}${d.getMonth() + 1}`] as const; })
     : [0, 5, 10, 15, 20, 25, 30].filter(k => k < len).map(k => [k, String(k + 1)] as const);
   const point = (e: MouseEvent | TouchEvent) => { const r = e.currentTarget.getBoundingClientRect(), x = 'touches' in e ? e.touches[0].clientX : e.clientX; setAt(Math.max(0, Math.min(len - 1, Math.round((x - r.left) / r.width * (len - 1))))); };
   const dot = (a: number[], k: number, cls: string) => a[k] != null && <i className={`dot ${cls}`} style={{ left: `${X(k)}%`, top: `${Y(a[k])}%` }} />;
@@ -52,25 +52,25 @@ export function CompareLine({ cur, prev, curLabel, prevLabel, start }: { cur: nu
 export function PairBars({ rows, cur, prev }: { rows: GroupRow[]; cur: string; prev: string }) {
   const max = Math.max(1, ...rows.flatMap(r => [r.cur, r.prev]));
   const bar = (n: number, cls: string) => <i className={cls} style={{ width: `${n / max * 100}%`, visibility: n ? undefined : 'hidden' }} />;
-  return <><Legend items={[['cur', cur], ['prev', prev]]} />
-    <div className="phead"><span /><span /><b>Kỳ này</b><span>Kỳ trước</span><span>Chênh lệch</span></div>
-    {rows.map(r => <div key={r.name} className="pbar" data-tip={`${r.name}\n${cur}: ${r.cur}\n${prev}: ${r.prev}`}><span className="pn">{r.name}</span><div className="pt">{bar(r.cur, 'cur')}{bar(r.prev, 'prev')}</div><b>{r.cur}</b><span className="pv">{r.prev}</span><span><Delta cur={r.cur} prev={r.prev} /></span></div>)}
+  return <>
+    <div className="phead"><span /><span /><b title={cur}><i className="cur" />Này</b><span title={prev}><i className="prev" />Trước</span><span>Lệch</span></div>
+    {rows.map(r => <div key={r.name} className="pbar" data-tip={`${r.name}\n${cur}: ${r.cur}\n${prev}: ${r.prev}`}><span className="pn">{r.name}</span><div className="pt">{bar(r.cur, 'cur')}{bar(r.prev, 'prev')}</div><b>{r.cur}</b><span className="pv">{r.prev}</span><span><Delta cur={r.cur} prev={r.prev} short /></span></div>)}
     {!rows.length && <p className="muted">Chưa có dữ liệu</p>}</>;
 }
 
 /** Cột đôi theo thời gian hoặc theo nhóm. a, b: [lớp màu, tên] của hai cột */
-export function PairColumns({ data, a, b, height = 190, every = 1, tip = '' }: { data: { name: string; a: number; b: number }[]; a: [string, string]; b: [string, string]; height?: number; every?: number; tip?: string }) {
+export function PairColumns({ data, a, b, height, every = 1, tip = '', label = x => x }: { data: { name: string; a: number; b: number }[]; a: [string, string]; b: [string, string]; height?: number; every?: number; tip?: string; label?: (name: string) => string }) {
   const max = Math.max(1, ...data.flatMap(d => [d.a, d.b])), many = data.length > 8;
   const col = (n: number, cls: string) => <span className="c1">{!many && <b>{n}</b>}<i className={cls} style={{ height: `${n / max * 100}%` }} /></span>;
   return <><Legend items={[a, b]} /><div className="trend" style={{ height }}>{data.map((d, k) => <div key={d.name} className="tc" data-tip={`${tip}${d.name}\n${a[1]}: ${d.a}\n${b[1]}: ${d.b}`}>
-    <div className="bars">{col(d.a, a[0])}{col(d.b, b[0])}</div>{k % every === 0 && <small>{d.name}</small>}</div>)}</div></>;
+    <div className="bars">{col(d.a, a[0])}{col(d.b, b[0])}</div>{k % every === 0 && <small>{label(d.name)}</small>}</div>)}</div></>;
 }
 
 /** Bản đồ nhiệt: ô càng đậm càng nhiều. numbers: hiện số trong ô và cột tổng */
 export function Heat({ data, unit = 'bất thường', numbers = true }: { data: Matrix; unit?: string; numbers?: boolean }) {
   const max = Math.max(5, ...data.n.flat()), level = (n: number) => n ? Math.max(1, Math.ceil(n / max * 5)) : 0;
   if (!data.rows.length) return <p className="muted">Chưa có dữ liệu</p>;
-  return <div className="tw"><table className={`heat ${numbers ? '' : 'plain'}`}><thead><tr><th />{data.cols.map(c => <th key={c} title={c}>{c}</th>)}{numbers && <th>Tổng</th>}</tr></thead>
+  return <div className="tw"><table className={`heat ${numbers ? '' : 'plain'}`}><thead><tr><th />{data.cols.map((c, k) => <th key={c} title={c}>{data.short?.[k] ?? c}</th>)}{numbers && <th>Tổng</th>}</tr></thead>
     <tbody>{data.rows.map((r, y) => <tr key={r}><th title={r}>{r}</th>{data.cols.map((c, x) => <td key={c} className={`h${level(data.n[y][x])}`} data-tip={`${r}, ${c}\n${data.n[y][x]} ${unit}`}>{numbers ? data.n[y][x] || '' : <span className="sr">{data.n[y][x]}</span>}</td>)}
       {numbers && <td className="tot">{data.n[y].reduce((a, b) => a + b, 0)}</td>}</tr>)}</tbody></table></div>;
 }

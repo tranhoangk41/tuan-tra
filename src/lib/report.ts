@@ -48,26 +48,34 @@ function cumulative(rows: Incident[], p: Period): number[] {
   for (let k = 1; k < out.length; k++) out[k] += out[k - 1];
   return out;
 }
-export const SPANS = ['Dưới 4 giờ', '4 đến 24 giờ', '1 đến 3 ngày', 'Trên 3 ngày'];
+export const SPANS = ['< 4 giờ', '4–24 giờ', '1–3 ngày', '> 3 ngày'];
 function spans(rows: Incident[]) {
   const out = [0, 0, 0, 0];
   for (const i of rows) if (i.resolved_at && !isOpen(i)) { const h = (+new Date(i.resolved_at) - +new Date(i.created_at)) / HOUR; out[h < 4 ? 0 : h < 24 ? 1 : h < 72 ? 2 : 3]++; }
   return out;
 }
-export interface Matrix { rows: string[]; cols: string[]; n: number[][] }
-/** Bảng đếm 2 chiều, hàng và cột nhiều nhất đứng trước; quá 7 cột thì gộp phần còn lại vào "Khác" */
+export interface Matrix { rows: string[]; cols: string[]; n: number[][]; short?: string[] } // short: tên cột viết gọn
+/** Bảng đếm 2 chiều, hàng và cột nhiều nhất đứng trước; nhiều quá thì gộp phần còn lại vào "Khác" */
 export function matrix<T>(list: T[], row: (x: T) => string, col: (x: T) => string): Matrix {
   const rank = (f: (x: T) => string) => { const m = new Map<string, number>(); for (const x of list) m.set(f(x), (m.get(f(x)) || 0) + 1); return [...m].sort((a, b) => b[1] - a[1]).map(x => x[0]); };
-  const rows = rank(row), all = rank(col), cols = all.length > 8 ? [...all.slice(0, 7), 'Khác'] : all;
+  const top = (all: string[], max: number) => all.length > max ? [...all.slice(0, max - 1), 'Khác'] : all;
+  const rows = top(rank(row), 7), cols = top(rank(col), 8), at = (list: string[], name: string) => { const k = list.indexOf(name); return k < 0 ? list.length - 1 : k; };
   const n = rows.map(() => cols.map(() => 0));
-  for (const x of list) { const c = cols.indexOf(col(x)); n[rows.indexOf(row(x))][c < 0 ? cols.length - 1 : c]++; }
+  for (const x of list) n[at(rows, row(x))][at(cols, col(x))]++;
   return { rows, cols, n };
 }
 const WEEK = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'], HOURS = Array.from({ length: 8 }, (_, k) => `${k * 3}–${k * 3 + 3}h`);
 function byHour(rows: Incident[]): Matrix {
   const n = WEEK.map(() => HOURS.map(() => 0));
   for (const i of rows) { const d = new Date(i.created_at); n[(d.getDay() + 6) % 7][Math.floor(d.getHours() / 3)]++; }
-  return { rows: WEEK, cols: HOURS, n };
+  return { rows: WEEK, cols: HOURS, n, short: HOURS.map((_, k) => `${k * 3}h`) };
+}
+
+/** Giữ các nhóm nhiều nhất, gộp phần còn lại, để biểu đồ luôn vừa khung */
+export function topRows(rows: GroupRow[], max = 6): GroupRow[] {
+  if (rows.length <= max) return rows;
+  const rest = rows.slice(max - 1), sum = (k: 'cur' | 'prev') => rest.reduce((a, r) => a + r[k], 0);
+  return [...rows.slice(0, max - 1), { name: `${rest.length} nhóm khác`, cur: sum('cur'), prev: sum('prev') }];
 }
 
 export async function reportData(loc: Locations, type: PeriodType, value: string, compare: 'prev' | 'year') {
@@ -105,15 +113,14 @@ export const hoursText = (h: number | null) => h == null ? '–' : h < 1 ? Math.
 export function remarks(R: ReportData): [string, boolean?][][] {
   const { A, B, cur, prev, byCat, byZone, repeats } = R, out: [string, boolean?][][] = [];
   const same = R.same ?? B.total, d = A.total - same, when = R.same != null ? `cùng thời điểm của ${prev.label.toLowerCase()} (${same} vụ)` : prev.label.toLowerCase();
-  out.push([[B.total ? `Tổng số bất thường ${d ? `${d > 0 ? 'tăng' : 'giảm'} ${Math.abs(d)} vụ${same ? ` (${Math.round(Math.abs(d) / same * 100)}%)` : ''}` : 'không đổi'} so với ${when}.` : `${prev.label} chưa có dữ liệu để so sánh với ${cur.label.toLowerCase()}.`]]);
-  if (R.same != null && B.total) out.push([[`${cur.label} chưa kết thúc. Các chỉ tiêu và biểu đồ còn lại so với cả ${prev.label.toLowerCase()}, nên sẽ còn thay đổi.`]]);
+  out.push([[B.total ? `Tổng số ${d ? `${d > 0 ? 'tăng' : 'giảm'} ${Math.abs(d)} vụ${same ? ` (${Math.round(Math.abs(d) / same * 100)}%)` : ''}` : 'không đổi'} so với ${when}.` : `${prev.label} chưa có dữ liệu để so sánh với ${cur.label.toLowerCase()}.`]]);
   const diff = byCat.map(x => ({ name: x.name, d: x.cur - x.prev })).sort((x, y) => y.d - x.d), up = diff[0], down = diff[diff.length - 1];
-  if (up?.d > 0) out.push([['Loại tăng nhiều nhất: '], [up.name, true], [` (+${up.d}).`]]);
-  if (down?.d < 0) out.push([['Loại giảm nhiều nhất: '], [down.name, true], [` (${down.d}).`]]);
+  const upText: [string, boolean?][] = up?.d > 0 ? [['Loại tăng nhiều nhất: '], [up.name, true], [` (+${up.d})`]] : [], downText: [string, boolean?][] = down?.d < 0 ? [[up?.d > 0 ? ', giảm nhiều nhất: ' : 'Loại giảm nhiều nhất: '], [down.name, true], [` (${down.d})`]] : [];
+  if (upText.length || downText.length) out.push([...upText, ...downText, ['.']]);
   if (byZone[0]?.cur) out.push([['Khu có nhiều bất thường nhất: '], [byZone[0].name, true], [` (${byZone[0].cur} vụ).`]]);
   if (A.doneRate != null) out.push([['Tỉ lệ đã cải thiện: '], [pct(A.doneRate), true], ...(A.onTimeRate != null ? [[', đúng hạn: '], [pct(A.onTimeRate), true]] as [string, boolean?][] : []), ['.']]);
   if (A.open) out.push([['Còn '], [String(A.open), true], [' bất thường chưa cải thiện xong'], ...(A.overdue ? [[', trong đó '], [String(A.overdue), true], [' đã quá hạn']] as [string, boolean?][] : []), ['.']]);
-  if (repeats.length) out.push([['Có '], [String(repeats.length), true], [' điểm bất thường lặp lại cần xử lý tận gốc.']]);
+  if (repeats.length) out.push([['Có '], [String(repeats.length), true], [' điểm lặp lại, nhiều nhất: '], [`${repeats[0].category}, ${repeats[0].where}`, true], [` (${repeats[0].n} lần).`]]);
   return out;
 }
 
