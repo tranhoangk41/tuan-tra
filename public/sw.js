@@ -10,7 +10,7 @@ self.addEventListener('fetch', e => {
 });
 
 // Thông báo đẩy: hiện trên màn hình dù app đang đóng, bấm vào thì mở đúng bất thường đó.
-// silent: false là bắt buộc để iPhone có tiếng và rung; vibrate dành cho Android.
+// silent: false để nói rõ là cần tiếng (iPhone có thể tự để im lặng nếu không ghi); vibrate dành cho Android.
 self.addEventListener('push', e => {
   let d = {};
   try { d = e.data.json(); } catch { /* không có nội dung */ }
