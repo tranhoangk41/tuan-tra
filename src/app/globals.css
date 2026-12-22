@@ -187,7 +187,7 @@ body.auth { min-height: 100vh; min-height: 100dvh; display: grid; place-items: c
 /* ===== Số lớn và thanh chia phần, dùng ở cả hai giao diện ===== */
 .big { display: flex; align-items: center; gap: 16px; line-height: 1.45; } .big > b { font: 500 68px/1 var(--mono); letter-spacing: -.05em; color: #fff; }
 .segs { display: flex; gap: 2px; height: 10px; } .segs i { min-width: 4px; } .segs i:first-child { border-radius: 3px 0 0 3px; } .segs i:last-child { border-radius: 0 3px 3px 0; } .segs i:only-child { border-radius: 3px; }
-i.b-late { background: #ef6a57; } i.b-rest { background: var(--accent); } i.none0 { background: var(--dark-line); }
+i.b-late { background: #ef6a57; } i.b-rest { background: var(--accent); } i.none0 { background: var(--dark-line); } .panel i.none0 { background: var(--line-2); }
 
 /* ====================================================================
    ĐIỆN THOẠI
