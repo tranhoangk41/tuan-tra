@@ -54,6 +54,8 @@ Khóa bí mật không nằm trong kho này. Hàm `cloudinary` trên Supabase gi
 2. Supabase › Edge Functions, tạo hàm tên `cloudinary` và tắt **Verify JWT** (hàm tự kiểm tra đăng nhập).
 3. Trong `src/lib/config.ts`, đặt `photoStore: 'cloudinary'`.
 
+Nếu Cloudinary không nhận ảnh (khóa sai, hết hạn mức), app tự lưu ảnh đó ở Supabase để nhân viên vẫn báo được. Trang **Báo cáo tháng, dọn ảnh** sẽ ghi rõ lý do.
+
 Muốn quay về kho ảnh Supabase thì đặt `photoStore: 'supabase'`. Ảnh đã lưu ở nơi nào vẫn xem được ở nơi đó.
 
 ## Lưu ý

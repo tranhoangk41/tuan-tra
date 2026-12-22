@@ -41,9 +41,16 @@ async function uploadSupabase(f: File, userId: string): Promise<string> {
   await q(sb.storage.from(BUCKET).upload(path, f, { contentType: 'image/jpeg' }));
   return path;
 }
+/** Cloudinary lỗi (khóa sai, hết hạn mức) thì lưu tạm ở Supabase, để nhân viên vẫn báo được bất thường. */
+async function upload(f: File, userId: string): Promise<string> {
+  if (CONFIG.photoStore === 'cloudinary' && !DEMO) {
+    try { return await uploadCloudinary(f); } catch (e) { console.warn('Cloudinary không nhận ảnh, lưu ở Supabase:', e); }
+  }
+  return uploadSupabase(f, userId);
+}
 export async function uploadPhotos(files: File[], userId: string): Promise<string[]> {
   const out: string[] = [];
-  for (const f of files) out.push(CONFIG.photoStore === 'cloudinary' && !DEMO ? await uploadCloudinary(f) : await uploadSupabase(f, userId));
+  for (const f of files) out.push(await upload(f, userId));
   return out;
 }
 
@@ -58,7 +65,8 @@ export async function loadUrls(paths: (string | undefined)[]) {
       res.forEach(r => r.signedUrl && URLS.set(r.path, { full: r.signedUrl, thumb: r.signedUrl, at }));
     }),
     ...chunks(need.filter(isCld), 200).map(async part => {
-      const { urls } = await callFn<{ urls: Record<string, { full: string; thumb: string }> }>('cloudinary', { action: 'urls', ids: part.map(p => p.slice(CLD.length)) });
+      const { urls } = await callFn<{ urls: Record<string, { full: string; thumb: string }> }>('cloudinary', { action: 'urls', ids: part.map(p => p.slice(CLD.length)) })
+        .catch(e => { console.warn('Không lấy được link ảnh Cloudinary:', e); return { urls: {} as Record<string, { full: string; thumb: string }> }; }); // thiếu ảnh vẫn xem được nội dung
       Object.entries(urls).forEach(([id, u]) => URLS.set(CLD + id, { ...u, at }));
     }),
   ]);
@@ -79,8 +87,9 @@ export async function photoUsage(): Promise<Usage[]> {
   const s = await q<{ mb: number; files: number }>(sb.rpc('storage_usage'));
   const out: Usage[] = [{ name: 'Kho ảnh Supabase', mb: +s.mb, limitMb: 1024, files: +s.files }];
   if (CONFIG.photoStore === 'cloudinary') {
-    const c = DEMO ? { mb: 1240, files: 1183, credits: 2.4, limit: 25 } : await callFn<{ mb: number; files: number; credits: number; limit: number }>('cloudinary', { action: 'usage' });
-    out.unshift({ name: 'Kho ảnh Cloudinary', mb: c.mb, limitMb: c.limit * 1024, files: c.files, note: `Đã dùng ${c.credits} trên ${c.limit} credit của tháng (tính cả lưu trữ, lượt xem và xử lý ảnh)` });
+    const c = DEMO ? { mb: 1240, files: 1183, credits: 2.4, limit: 25 } : await callFn<{ mb: number; files: number; credits: number; limit: number }>('cloudinary', { action: 'usage' }).catch((e: Error) => e);
+    if (c instanceof Error) out[0].note = `Cloudinary chưa dùng được, ảnh mới đang tạm lưu ở đây. Lý do: ${c.message}`;
+    else out.unshift({ name: 'Kho ảnh Cloudinary', mb: c.mb, limitMb: c.limit * 1024, files: c.files, note: `Đã dùng ${c.credits} trên ${c.limit} credit của tháng (tính cả lưu trữ, lượt xem và xử lý ảnh)` });
   }
   return out;
 }
