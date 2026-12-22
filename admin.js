@@ -6,17 +6,18 @@ async function start() {
   try { await loadMe(); } catch { return; }
   if (ME.user.role !== 'admin' || ME.impersonating) return location.href = 'index.html';
   await Promise.all([loadLoc(), loadUsers()]);
+  const item = ([p, icon, text]) => `<a data-p="${p}" title="${text}">${ic(icon)}<span>${text}</span>${p === 'noti' ? '<i id="badge"></i>' : ''}</a>`;
   $('#app').innerHTML = `<aside>
-      <div class="brand"><img src="icon.svg" width="32"> ${esc(TT_CONFIG.orgName)}</div>
-      <a data-p="dash">📊 Tổng quan</a><a data-p="inc">⚠️ Bất thường</a>
-      <a data-p="report">📈 Tổng kết & so sánh</a><a data-p="archive">🗄️ Báo cáo tháng & dọn ảnh</a>
-      <a data-p="users">👥 Nhân viên & quyền</a><a data-p="loc">🏢 Vị trí, bộ phận, loại</a>
-      <a data-p="noti">🔔 Thông báo <i id="badge"></i></a><a data-p="access">📲 Link cho điện thoại</a>
+      <div class="brand"><img src="icon.svg" alt=""> <span>${esc(TT_CONFIG.orgName)}</span></div>
+      <h6>Giám sát</h6>${[['dash', 'layout-dashboard', 'Tổng quan'], ['inc', 'triangle-alert', 'Bất thường'], ['noti', 'bell', 'Thông báo']].map(item).join('')}
+      <h6>Báo cáo</h6>${[['report', 'chart-column', 'Tổng kết và so sánh'], ['archive', 'archive', 'Báo cáo tháng, dọn ảnh']].map(item).join('')}
+      <h6>Thiết lập</h6>${[['users', 'users', 'Nhân viên và quyền'], ['loc', 'building-2', 'Vị trí, bộ phận, loại'], ['access', 'qr-code', 'Link cho điện thoại']].map(item).join('')}
       <div class="grow"></div>
-      <a href="index.html#mobile">📱 Giao diện điện thoại</a>
-      <a onclick="logout()">🚪 Đăng xuất (${esc(ME.user.full_name)})</a>
+      <a href="index.html#mobile" title="Giao diện điện thoại">${ic('smartphone')}<span>Giao diện điện thoại</span></a>
+      <div class="who">${avatar(ME.user.full_name)}<div>${esc(ME.user.full_name)}<small>Quản lý</small></div><button onclick="logout()" title="Đăng xuất" aria-label="Đăng xuất">${ic('log-out')}</button></div>
     </aside><section id="page"></section><div id="drawer" hidden></div>`;
   $$('aside a[data-p]').forEach(a => a.onclick = () => location.hash = a.dataset.p);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#drawer').hidden && !$('.modal, .lightbox')) $('#drawer').click(); });
   window.onhashchange = route; route();
   setInterval(badge, 30000); badge();
 }
@@ -28,7 +29,18 @@ function route() {
   $('#drawer').hidden = true;
   Promise.resolve(({ dash, inc, report, archive, users, loc, noti, access }[p] || dash)(id)).catch(err => toast(err.message, true));
 }
-const count = async build => (await build(sb.from('incidents').select('id', { count: 'exact', head: true }))).count || 0;
+// Đầu trang: tên trang + mô tả ngắn + các nút bên phải
+const head = (title, sub = '', right = '') => `<div class="phead0 noprint"><div class="grow"><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div>${right}</div>`;
+const panel = (title, body, right = '', flush = false) => `<div class="panel"><div class="hd"><h3>${title}</h3>${right}</div>${flush ? body : `<div class="bd">${body}</div>`}</div>`;
+const dueCell = i => i.due_date ? `<span class="num ${isOverdue(i) ? 'late' : ''}">${fmtDate(i.due_date)}</span>${isOverdue(i) ? '<small class="late">Quá hạn</small>' : ''}` : '<span class="muted">–</span>';
+// Chú thích khi rê chuột vào biểu đồ: phần tử nào có data-tip thì hiện
+document.addEventListener('mousemove', e => {
+  const el = e.target.closest?.('[data-tip]'); let t = $('.tip');
+  if (!el) return t && t.remove();
+  if (!t) { t = document.createElement('div'); t.className = 'tip'; document.body.appendChild(t); }
+  t.textContent = el.dataset.tip;
+  t.style.left = Math.min(e.clientX + 14, innerWidth - t.offsetWidth - 8) + 'px'; t.style.top = Math.min(e.clientY + 14, innerHeight - t.offsetHeight - 8) + 'px';
+});
 // Lấy hết dữ liệu (Supabase trả tối đa 1000 dòng mỗi lần)
 async function fetchAll(build) {
   const out = [];
@@ -39,72 +51,88 @@ async function fetchAll(build) {
 }
 
 // ================= Tổng quan =================
+let INC_STATUS = ''; // trạng thái đang lọc ở trang Bất thường
 async function dash() {
-  const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString();
-  const [n, p, r, c, overdue, thisMonth, open] = await Promise.all([
-    count(x => x.eq('status', 'new')), count(x => x.eq('status', 'in_progress')),
-    count(x => x.eq('status', 'resolved')), count(x => x.eq('status', 'closed')),
-    count(x => x.in('status', ['new', 'in_progress']).lt('due_date', today())),
-    count(x => x.gte('created_at', monthStart)),
-    DB.incidents({ limit: 300 }).then(rows => rows.filter(i => i.status === 'new' || i.status === 'in_progress')),
-  ]);
-  open.sort((a, b) => (a.due_date || '9999').localeCompare(b.due_date || '9999'));
-  $('#page').innerHTML = `<h1>Tổng quan</h1>
-    <div class="kpis">
-      <div class="kpi st-new"><b>${n}</b>${STATUS.new}</div><div class="kpi st-in_progress"><b>${p}</b>${STATUS.in_progress}</div>
-      <div class="kpi st-resolved"><b>${r}</b>${STATUS.resolved}</div><div class="kpi st-closed"><b>${c}</b>${STATUS.closed}</div>
-      <div class="kpi warn"><b>${overdue}</b>Quá hạn chưa cải thiện</div></div>
-    <p class="muted">Tháng này đã phát hiện <b>${thisMonth}</b> bất thường. Xem chi tiết và so sánh ở <a href="#report"><b>Tổng kết & so sánh</b></a>.</p>
-    <div class="panel"><h3>Việc đang tồn (${open.length})</h3>
-      <table class="tbl"><thead><tr><th>#</th><th>Nội dung</th><th>Vị trí</th><th>Người cải thiện</th><th>Hạn</th><th>Trạng thái</th></tr></thead><tbody>
-      ${open.slice(0, 30).map(i => `<tr data-id="${i.id}"><td>${i.id}</td><td><b>${esc(i.title)}</b></td><td>${esc(locText(i))}</td><td>${esc(i.assignee_names)}</td>
-        <td>${fmtDate(i.due_date)} ${isOverdue(i) ? '<span class="badge st-new">Quá hạn</span>' : ''}</td><td>${statusBadge(i.status)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Không có việc tồn 👍</td></tr>'}
-      </tbody></table></div>`;
-  $('#page tbody').onclick = e => { const tr = e.target.closest('tr[data-id]'); if (tr) location.hash = 'inc/' + tr.dataset.id; };
+  const d0 = new Date(); d0.setHours(0, 0, 0, 0); d0.setDate(d0.getDate() - 13);
+  const since = col => fetchAll(() => sb.from('incidents').select(col).gte(col, d0.toISOString()).order('id'));
+  const [c, a, b, found, fixed] = await Promise.all([DB.counts(), DB.incidents({ status: 'new' }), DB.incidents({ status: 'in_progress' }), since('created_at'), since('resolved_at')]);
+  if ((location.hash.slice(1) || 'dash') !== 'dash') return;
+  const open = [...a, ...b].sort((x, y) => (x.due_date || '9999').localeCompare(y.due_date || '9999') || y.id - x.id);
+  const kpi = (k, label, sub, color) => `<button data-k="${k}" style="--k:var(--${color})" class="${k === 'overdue' && c.overdue ? 'hot' : ''}"><span>${label}</span><b>${c[k]}</b><small>${sub}</small></button>`;
+  // Gom việc tồn theo khu / loại
+  const group = key => { const m = new Map(); open.forEach(i => { const n = i[key] || 'Chưa rõ', o = m.get(n) || { n, late: 0, prog: 0, wait: 0 }; o[isOverdue(i) ? 'late' : i.status === 'new' ? 'wait' : 'prog']++; o.t = o.late + o.prog + o.wait; m.set(n, o); }); return [...m.values()].sort((x, y) => y.t - x.t).slice(0, 8); };
+  const bars = rows => { const max = Math.max(1, ...rows.map(x => x.t)); return rows.map(x => `<div class="zrow" data-tip="${esc(x.n)}&#10;Quá hạn: ${x.late}&#10;Còn trong hạn: ${x.t - x.late}"><span>${esc(x.n)}</span><div class="zb">${x.late ? `<i class="over" style="width:${x.late / max * 100}%"></i>` : ''}${x.t - x.late ? `<i class="cur" style="width:${(x.t - x.late) / max * 100}%"></i>` : ''}</div><b>${x.t}</b></div>`).join('') || '<p class="muted">Không có việc tồn.</p>'; };
+  const lg = '<div class="legend"><span><i class="over"></i>Quá hạn</span><span><i class="cur"></i>Còn trong hạn</span></div>';
+  const days = Array.from({ length: 14 }, (_, k) => { const d = new Date(d0); d.setDate(d.getDate() + k); const key = d.toLocaleDateString('sv-SE');
+    const n = (rows, col) => rows.filter(x => new Date(x[col]).toLocaleDateString('sv-SE') === key).length; return { l: `${d.getDate()}/${d.getMonth() + 1}`, f: n(found, 'created_at'), x: n(fixed, 'resolved_at') }; });
+  const max = Math.max(1, ...days.flatMap(d => [d.f, d.x]));
+  $('#page').innerHTML = `${head('Tổng quan', `Cập nhật lúc ${new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}, ${fmtDate(new Date())}`, `<button class="btn" id="rl">${ic('rotate-ccw')}Làm mới</button><a class="btn primary" href="#inc">Xem tất cả bất thường</a>`)}
+    <div class="kpis">${kpi('overdue', 'Quá hạn', c.overdue ? 'Cần xử lý trước' : 'Không có việc trễ hạn', 'new')}${kpi('new', STATUS.new, 'Chưa ai bắt đầu', 'new')}${kpi('in_progress', STATUS.in_progress, 'Đã có người nhận', 'prog')}${kpi('resolved', STATUS.resolved, 'Chờ kiểm tra để đóng', 'done')}${kpi('closed', STATUS.closed, 'Hoàn tất', 'closed')}</div>
+    <div class="dashg"><div class="stack">
+      ${panel(`Việc đang tồn (${c.new + c.in_progress})`, `<div class="tw"><table class="tbl"><thead><tr><th>Mã</th><th>Nội dung</th><th>Người cải thiện</th><th>Hạn</th><th>Trạng thái</th></tr></thead><tbody id="ot">
+        ${open.slice(0, 12).map(i => `<tr data-id="${i.id}"><td>${code(i.id)}</td><td><b>${esc(i.title)}</b><small>${esc(locText(i))}</small></td><td>${esc(i.assignee_names) || '<span class="muted">Chưa giao</span>'}</td><td>${dueCell(i)}</td><td>${statusBadge(i.status)}</td></tr>`).join('') || '<tr><td colspan="5" class="none">Không có việc tồn</td></tr>'}
+        </tbody></table></div>`, '<span class="muted small">Gần hạn nhất ở trên</span>', true)}</div>
+      <div class="stack">
+      ${panel('14 ngày gần nhất', `<div class="legend" style="margin-bottom:8px"><span><i class="found"></i>Phát hiện (${found.length})</span><span><i class="cur"></i>Đã cải thiện (${fixed.length})</span></div>
+        <div class="trend" style="height:150px;gap:2px">${days.map((d, k) => `<div class="tc" data-tip="Ngày ${d.l}&#10;Phát hiện: ${d.f}&#10;Đã cải thiện: ${d.x}"><div class="bars" style="height:100%"><i class="found" style="height:${d.f / max * 100}%;max-width:10px"></i><i class="cur" style="height:${d.x / max * 100}%;max-width:10px"></i></div>${k % 3 === 1 ? `<small>${d.l}</small>` : ''}</div>`).join('')}</div>`)}
+      ${panel('Việc tồn theo khu', bars(group('zone_name')), lg)}
+      ${panel('Việc tồn theo loại', bars(group('category_name')), lg)}</div></div>`;
+  $('#rl').onclick = () => dash().catch(e => toast(e.message, true));
+  $$('[data-k]').forEach(b => b.onclick = () => { INC_STATUS = b.dataset.k; location.hash = 'inc'; });
+  $('#ot').onclick = e => { const tr = e.target.closest('tr[data-id]'); if (tr) openIncident(tr.dataset.id, dash, 'dash'); };
 }
 
 // ================= Danh sách bất thường =================
 async function inc(openId) {
-  $('#page').innerHTML = `<div class="row"><h1>Bất thường</h1></div>
+  const names = { '': 'Tất cả', ...STATUS, overdue: 'Quá hạn' };
+  $('#page').innerHTML = `${head('Bất thường', 'Bấm vào một dòng để xem ảnh, giao việc và duyệt đóng')}
+    <div class="panel"><div class="stabs">${Object.entries(names).map(([k, t]) => `<button type="button" data-s="${k}">${t}<b data-n="${k}">–</b></button>`).join('')}</div>
     <form id="ff" class="filterbar">
-      <input name="q" placeholder="Tìm nội dung, vị trí...">
-      <select name="status"><option value="">Mọi trạng thái</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
-      <select name="category_id">${options(LOC.categories, null, 'Mọi loại')}</select>
-      <select name="zone_id">${options(LOC.zones, null, 'Mọi khu')}</select>
-      <select name="department_id">${options(LOC.departments, null, 'Mọi bộ phận')}</select>
-      <input type="date" name="from" title="Từ ngày"><input type="date" name="to" title="Đến ngày"></form>
-    <table class="tbl"><thead><tr><th>#</th><th>Ảnh</th><th>Nội dung</th><th>Loại</th><th>Vị trí</th><th>Bộ phận</th><th>Mức độ</th><th>Trạng thái</th><th>Người phát hiện</th><th>Người cải thiện</th><th>Hạn</th><th>Thời gian</th></tr></thead><tbody id="tb"></tbody></table>`;
+      <div class="search">${ic('search')}<input name="q" placeholder="Tìm nội dung, vị trí" aria-label="Tìm"></div>
+      <select name="category_id" aria-label="Loại">${options(LOC.categories, null, 'Mọi loại')}</select>
+      <select name="zone_id" aria-label="Khu">${options(LOC.zones, null, 'Mọi khu')}</select>
+      <select name="department_id" aria-label="Bộ phận">${options(LOC.departments, null, 'Mọi bộ phận')}</select>
+      <label class="d">Từ<input type="date" name="from"></label><label class="d">Đến<input type="date" name="to"></label></form>
+    <div class="tw"><table class="tbl wide"><thead><tr><th>Mã</th><th>Ảnh</th><th>Nội dung</th><th>Vị trí</th><th>Mức độ</th><th>Trạng thái</th><th>Người phát hiện</th><th>Người cải thiện</th><th>Hạn</th></tr></thead><tbody id="tb"></tbody></table></div></div>`;
   const f = $('#ff');
-  let timer;
+  let timer, runNo = 0;
   const load = async () => {
-    const rows = await DB.incidents(Object.fromEntries(new FormData(f)));
-    $('#tb').innerHTML = rows.map(i => `<tr data-id="${i.id}"><td>${i.id}</td><td>${i.thumb && imgUrl(i.thumb) ? `<img src="${imgUrl(i.thumb)}" class="mini">` : ''}</td>
-      <td><b>${esc(i.title)}</b></td><td>${esc(i.category_name || '')}</td><td>${esc(locText(i))}</td><td>${esc(i.department_name || '')}</td><td>${sevBadge(i.severity) || 'Bình thường'}</td>
-      <td>${statusBadge(i.status)}</td><td>${esc(i.reporter_name)}${i.reporter_code ? `<br><small class="muted">${esc(i.reporter_code)}</small>` : ''}</td><td>${esc(i.assignee_names)}</td>
-      <td>${fmtDate(i.due_date)} ${isOverdue(i) ? '<span class="badge st-new">Quá hạn</span>' : ''}</td><td>${fmtTime(i.created_at)}</td></tr>`).join('') || '<tr><td colspan="12" class="muted">Không có bất thường nào</td></tr>';
+    const run = ++runNo;
+    $$('.stabs button').forEach(b => b.classList.toggle('on', b.dataset.s === INC_STATUS));
+    DB.counts().then(c => $$('[data-n]').forEach(b => b.textContent = c[b.dataset.n])).catch(() => {});
+    const rows = await DB.incidents({ ...Object.fromEntries(new FormData(f)), status: INC_STATUS });
+    if (run !== runNo || !$('#tb')) return;
+    $('#tb').innerHTML = rows.map(i => `<tr data-id="${i.id}"><td>${code(i.id)}</td><td>${i.thumb && imgUrl(i.thumb) ? `<img src="${esc(imgUrl(i.thumb))}" class="mini" alt="">` : `<span class="mini">${ic('image')}</span>`}</td>
+      <td><b>${esc(i.title)}</b><small>${esc(i.category_name || 'Chưa phân loại')}</small></td><td>${esc(locText(i))}<small>${esc(i.department_name || '')}</small></td><td>${sevBadge(i.severity)}</td>
+      <td>${statusBadge(i.status)}</td><td>${esc(i.reporter_name)}<small class="num">${fmtTime(i.created_at)}</small></td><td>${esc(i.assignee_names || (i.self_handled ? i.reporter_name : '')) || '<span class="muted">Chưa giao</span>'}</td>
+      <td>${dueCell(i)}</td></tr>`).join('') || '<tr><td colspan="9" class="none">Không có bất thường nào khớp bộ lọc</td></tr>';
   };
-  f.oninput = () => { clearTimeout(timer); timer = setTimeout(() => load().catch(e => toast(e.message, true)), 300); };
+  const safe = () => load().catch(e => toast(e.message, true));
+  $$('.stabs button').forEach(b => b.onclick = () => { INC_STATUS = b.dataset.s; safe(); });
+  f.oninput = () => { clearTimeout(timer); timer = setTimeout(safe, 300); };
   f.onsubmit = e => e.preventDefault();
   $('#tb').onclick = e => { const tr = e.target.closest('tr[data-id]'); if (tr) openIncident(tr.dataset.id, load); };
   await load();
   if (openId) openIncident(openId, load);
 }
-async function openIncident(id, reload) {
+async function openIncident(id, reload, back = 'inc') {
   const i = await DB.incident(id); badge();
   const d = $('#drawer'); d.hidden = false;
-  d.innerHTML = `<div class="dr"><div class="row"><h2>#${i.id} ${esc(i.title)}</h2><div class="grow"></div><button class="btn ghost" id="x">✕</button></div>
-    <div>${statusBadge(i.status)} ${sevBadge(i.severity)}</div>${beforeAfter(i)}
-    ${i.description ? `<p>${esc(i.description)}</p>` : ''}${infoBox(i)}
-    <div id="act"></div><h3>Quá trình</h3>${timeline(i)}
-    <p><button type="button" class="btn danger small" id="del">Xóa hẳn bất thường này</button></p></div>`;
-  const close = () => { d.hidden = true; history.replaceState(null, '', '#inc'); };
+  d.innerHTML = `<div class="dr"><div class="hd"><h2>${code(i.id)}${esc(i.title)}</h2><button class="btn icon" id="x" aria-label="Đóng">${ic('x')}</button></div>
+    <div class="bd">${flowBar(i)}${beforeAfter(i)}
+    ${i.description ? `<p class="desc">${esc(i.description)}</p>` : ''}${infoBox(i)}
+    <div id="act"></div><h3 class="sect">Quá trình</h3>${timeline(i)}
+    <button type="button" class="btn ghost danger small" id="del">${ic('trash-2', 's')}Xóa hẳn bất thường này</button></div></div>`;
+  const close = () => { d.hidden = true; history.replaceState(null, '', '#' + back); };
   $('#x').onclick = close; d.onclick = e => e.target === d && close();
-  $('#act').appendChild(actionForm(i, USERS, () => { openIncident(id, reload); reload(); }));
+  $('#act').appendChild(actionForm(i, USERS, () => { openIncident(id, reload, back); reload(); }));
   $('#del').onclick = async () => {
-    if (!confirm('Xóa hẳn bất thường này (cả dữ liệu và ảnh)? Thao tác không hoàn tác được.')) return;
-    const paths = (i.photos || []).map(p => p.path);
-    if (paths.length) await q(sb.storage.from(BUCKET).remove(paths));
-    await q(sb.from('incidents').delete().eq('id', id)); close(); reload();
+    if (!await ask({ title: 'Xóa hẳn bất thường này?', text: 'Cả dữ liệu và ảnh sẽ bị xóa, không lấy lại được.', ok: 'Xóa hẳn', danger: true })) return;
+    try {
+      const paths = (i.photos || []).map(p => p.path);
+      if (paths.length) await q(sb.storage.from(BUCKET).remove(paths));
+      await q(sb.from('incidents').delete().eq('id', id)); close(); reload(); toast('Đã xóa');
+    } catch (e) { toast(e.message, true); }
   };
 }
 
@@ -200,24 +228,23 @@ function remarks(R) {
 // Biểu đồ cột đôi: kỳ này (đậm) – kỳ trước (nhạt), cùng một màu
 function pairBars(rows) {
   const max = Math.max(1, ...rows.map(r => Math.max(r.cur, r.prev)));
-  return rows.map(r => `<div class="pbar" title="${esc(r.name)}: kỳ này ${r.cur}, kỳ trước ${r.prev}">
+  return rows.map(r => `<div class="pbar" data-tip="${esc(r.name)}&#10;Kỳ này: ${r.cur}&#10;Kỳ trước: ${r.prev}">
       <span class="pn">${esc(r.name)}</span>
       <div class="pt"><i class="cur" style="width:${r.cur / max * 100}%"></i><i class="prev" style="width:${r.prev / max * 100}%"></i></div>
       <b>${r.cur}</b><span class="pv">${r.prev}</span><span>${delta(r.cur, r.prev)}</span></div>`).join('') || '<p class="muted">Chưa có dữ liệu</p>';
 }
 function trendBars(t) {
   const max = Math.max(1, ...t.map(x => x.n));
-  return `<div class="trend">${t.map((x, k) => `<div class="tc" title="Tháng ${x.name}: ${x.n} bất thường"><span class="tv">${k === t.length - 1 || x.n === max ? x.n : ''}</span><i style="height:${x.n / max * 100}%"></i><small>${x.name}</small></div>`).join('')}</div>`;
+  return `<div class="trend">${t.map((x, k) => `<div class="tc" data-tip="Tháng ${x.name}: ${x.n} bất thường"><span class="tv">${k === t.length - 1 || (x.n && x.n === max) ? x.n : ''}</span><div class="bars"><i class="cur" style="height:${x.n / max * 100}%"></i></div><small>${x.name}</small></div>`).join('')}</div>`;
 }
 async function report() {
   const y = new Date().getFullYear();
   const qNow = `${y}-Q${Math.floor(new Date().getMonth() / 3) + 1}`;
-  $('#page').innerHTML = `<div class="row noprint"><h1>Tổng kết & so sánh bất thường</h1><div class="grow"></div>
-      <button class="btn" id="xls">⬇️ Xuất Excel</button><button class="btn primary" onclick="print()">🖨️ In / Lưu PDF</button></div>
-    <form id="rf" class="filterbar noprint">
-      <select name="type"><option value="month">Theo tháng</option><option value="quarter">Theo quý</option><option value="year">Theo năm</option></select>
+  $('#page').innerHTML = `${head('Tổng kết và so sánh', '', `<button class="btn" id="xls">${ic('download')}Xuất Excel</button><button class="btn primary" onclick="print()">${ic('printer')}In / Lưu PDF</button>`)}
+    <div class="panel noprint"><form id="rf" class="filterbar" style="border:0">
+      <select name="type" aria-label="Loại kỳ"><option value="month">Theo tháng</option><option value="quarter">Theo quý</option><option value="year">Theo năm</option></select>
       <span id="pv"></span>
-      <select name="cmp"><option value="prev">So với kỳ liền trước</option><option value="year">So với cùng kỳ năm trước</option></select></form>
+      <select name="cmp" aria-label="So sánh với"><option value="prev">So với kỳ liền trước</option><option value="year">So với cùng kỳ năm trước</option></select></form></div>
     <div id="rp" class="muted">Đang tính...</div>`;
   const f = $('#rf');
   f.type.value = RPT.type; f.cmp.value = RPT.cmp;
@@ -233,31 +260,29 @@ async function report() {
     $('#rp').innerHTML = '<p class="muted">Đang tính...</p>';
     R = await reportData(RPT.type, RPT.value, RPT.cmp);
     const { A, B } = R;
-    const kpi = (label, a, b, fmt = x => x, lower = true) => `<div class="kc"><small>${label}</small><b>${fmt(a)}</b><span class="muted small">${R.prev.label}: ${fmt(b)}</span>${typeof a === 'number' ? delta(a, b, lower) : ''}</div>`;
-    const table = (title, rows) => `<div class="panel"><h3>${title}</h3>
-      <div class="legend"><span><i class="cur"></i>${R.cur.label}</span><span><i class="prev"></i>${R.prev.label}</span></div>
-      <div class="phead"><span></span><span></span><b>Kỳ này</b><span>Kỳ trước</span><span>Chênh lệch</span></div>${pairBars(rows)}</div>`;
+    const kpi = (label, a, b, fmt = x => x, lower = true) => `<div class="kc"><small>${label}</small><b>${fmt(a)}</b><div><span>${R.prev.label}: ${fmt(b)}</span>${fmt === pct ? '' : typeof a === 'number' ? delta(a, b, lower) : ''}</div></div>`;
+    const table = (title, rows) => panel(title, `<div class="legend"><span><i class="cur"></i>${R.cur.label}</span><span><i class="prev"></i>${R.prev.label}</span></div>
+      <div class="phead"><span></span><span></span><b>Kỳ này</b><span>Kỳ trước</span><span>Chênh lệch</span></div>${pairBars(rows)}`);
     $('#rp').className = '';
-    $('#rp').innerHTML = `<div class="rhead"><h2>BÁO CÁO TỔNG KẾT BẤT THƯỜNG – ${esc(R.cur.label.toUpperCase())}</h2>
+    $('#rp').innerHTML = `<div class="rhead"><h2>Báo cáo tổng kết bất thường: ${esc(R.cur.label.toLowerCase())}</h2>
         <p class="muted">${esc(TT_CONFIG.orgName)} · So sánh với ${esc(R.prev.label)} · Lập ngày ${fmtDate(new Date())}</p></div>
       <div class="kgrid">
         ${kpi('Tổng số bất thường', A.total, B.total)}
         ${kpi('Đã cải thiện', A.done, B.done, x => x, false)}
-        ${kpi('Tỉ lệ cải thiện', A.doneRate, B.doneRate, pct, false).replace(/<span class="dl.*$/, '')}
+        ${kpi('Tỉ lệ cải thiện', A.doneRate, B.doneRate, pct, false)}
         ${kpi('Tự cải thiện tại chỗ', A.self, B.self, x => x, false)}
         ${kpi('Còn tồn', A.open, B.open)}
         ${kpi('Mức Cao + Khẩn cấp', A.urgent, B.urgent)}
-        ${kpi('Đúng hạn', A.onTimeRate, B.onTimeRate, pct, false).replace(/<span class="dl.*$/, '')}
+        ${kpi('Đúng hạn', A.onTimeRate, B.onTimeRate, pct, false)}
         ${kpi('Thời gian cải thiện TB', A.avgHours, B.avgHours, hoursTxt)}
       </div>
-      <div class="panel"><h3>Nhận xét</h3><ul>${remarks(R).map(x => `<li>${x}</li>`).join('')}</ul></div>
+      ${panel('Nhận xét', `<ul class="rm">${remarks(R).map(x => `<li>${x}</li>`).join('')}</ul>`)}
       <div class="cols">${table('Theo loại bất thường', R.byCat)}${table('Theo khu', R.byZone)}${table('Theo bộ phận phụ trách', R.byDept)}${table('Theo mức độ', R.bySev)}</div>
       <div class="cols">
-        <div class="panel"><h3>Số bất thường 12 tháng gần nhất</h3>${trendBars(R.trend)}</div>
-        <div class="panel"><h3>Điểm bất thường lặp lại (cùng loại, cùng vị trí)</h3>
-          <table class="tbl"><thead><tr><th>Số lần</th><th>Loại</th><th>Vị trí</th><th>Nội dung</th></tr></thead><tbody>
-          ${R.repeats.map(r => `<tr><td><b>${r.n}</b></td><td>${esc(r.category)}</td><td>${esc(r.where)}</td><td>${esc(r.titles)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Không có điểm lặp lại</td></tr>'}
-          </tbody></table></div></div>`;
+        ${panel('Số bất thường 12 tháng gần nhất', trendBars(R.trend))}
+        ${panel('Điểm lặp lại (cùng loại, cùng vị trí)', `<div class="tw"><table class="tbl"><thead><tr><th>Số lần</th><th>Loại và vị trí</th><th>Nội dung</th></tr></thead><tbody>
+          ${R.repeats.map(r => `<tr><td><b>${r.n}</b></td><td>${esc(r.category)}<small>${esc(r.where)}</small></td><td>${esc(r.titles)}</td></tr>`).join('') || '<tr><td colspan="3" class="none">Không có điểm lặp lại</td></tr>'}
+          </tbody></table></div>`, '', true)}</div>`;
   };
   f.type.onchange = () => { picker(); run().catch(e => toast(e.message, true)); };
   f.onchange = e => { if (e.target.name !== 'type') run().catch(e => toast(e.message, true)); };
@@ -290,24 +315,20 @@ async function archive() {
   const lastVal = `${last.getFullYear()}-${String(last.getMonth() + 1).padStart(2, '0')}`;
   const usage = await q(sb.rpc('storage_usage'));
   const LIMIT = 1024;
-  $('#page').innerHTML = `<h1>Báo cáo tháng & dọn ảnh</h1>
-    <div class="panel"><h3>Dung lượng ảnh đang dùng</h3>
-      <div class="meter"><i style="width:${Math.min(100, usage.mb / LIMIT * 100)}%" class="${usage.mb > LIMIT * 0.8 ? 'hot' : ''}"></i></div>
-      <p><b>${usage.mb} MB</b> / ${LIMIT} MB miễn phí · ${usage.files} ảnh</p></div>
-    <div class="panel"><h3>Mỗi tháng làm 2 bước</h3>
-      <div class="filterbar"><label>Tháng: <input type="month" id="m" value="${lastVal}" style="width:auto"></label></div>
-      <p><button class="btn primary" id="exp">① Tải báo cáo tháng (.zip: Excel + toàn bộ ảnh)</button></p>
-      <p><button class="btn danger" id="purge" disabled>② Xóa ảnh của tháng này khỏi hệ thống</button></p>
-      <p class="muted small">Chỉ xóa <b>ảnh</b> của các bất thường <b>đã cải thiện / đã đóng</b>. Dữ liệu bất thường, quá trình xử lý và thống kê vẫn giữ nguyên.
-        Ảnh của việc còn đang tồn được giữ lại để tiếp tục cải thiện. Nút ② chỉ bật sau khi đã tải xong file ① của đúng tháng đó.</p>
-      <div id="log" class="muted small"></div></div>`;
+  $('#page').innerHTML = `${head('Báo cáo tháng, dọn ảnh', 'Làm mỗi tháng một lần để luôn nằm trong gói miễn phí')}
+    ${panel('Dung lượng ảnh đang dùng', `<div class="meter"><i style="width:${Math.min(100, usage.mb / LIMIT * 100)}%" class="${usage.mb > LIMIT * 0.8 ? 'hot' : ''}"></i></div>
+      <b>${usage.mb} MB</b> trên ${LIMIT} MB miễn phí, ${usage.files} ảnh`)}
+    ${panel('Lưu báo cáo rồi dọn ảnh', `
+      <div class="job" style="border:0;padding-top:0"><b>1</b><div><b>Tải báo cáo tháng</b><p>File .zip gồm Excel chi tiết, tổng kết và toàn bộ ảnh. Lưu lên Google Drive hoặc USB.</p></div><button class="btn primary" id="exp">${ic('download')}Tải báo cáo</button></div>
+      <div class="job"><b>2</b><div><b>Xóa ảnh của tháng này khỏi hệ thống</b><p>Chỉ xóa ảnh của việc đã cải thiện hoặc đã đóng. Dữ liệu, quá trình và thống kê giữ nguyên. Ảnh của việc đang tồn được giữ lại. Nút chỉ bật sau khi đã tải xong báo cáo của đúng tháng.</p></div><button class="btn danger" id="purge" disabled>${ic('trash-2')}Xóa ảnh</button></div>
+      <div id="log" class="muted small"></div>`, `<label class="row muted">Tháng <input type="month" id="m" value="${lastVal}" style="width:170px;min-height:36px;padding-block:4px"></label>`)}`;
   const m = $('#m'), log = t => $('#log').innerHTML = t;
   const sync = () => $('#purge').disabled = !EXPORTED.has(m.value);
   m.onchange = sync; sync();
   $('#exp').onclick = async () => { $('#exp').disabled = true; try { await exportMonth(m.value, log); EXPORTED.add(m.value); sync(); } catch (e) { toast(e.message, true); } $('#exp').disabled = false; };
   $('#purge').onclick = async () => {
     const r = periodRange('month', m.value);
-    if (!confirm(`Xóa ảnh các bất thường đã cải thiện/đã đóng của ${r.label}? Hãy chắc chắn file .zip đã được lưu cẩn thận. Không hoàn tác được.`)) return;
+    if (!await ask({ title: `Xóa ảnh của ${r.label.toLowerCase()}?`, text: 'Ảnh của các bất thường đã cải thiện hoặc đã đóng sẽ bị xóa, không lấy lại được. Hãy chắc chắn file .zip đã được lưu cẩn thận.', ok: 'Xóa ảnh', danger: true })) return;
     $('#purge').disabled = true;
     try {
       const rows = await fetchAll(() => sb.from('incidents').select('id, photos(path)').in('status', ['resolved', 'closed']).eq('photos_purged', false)
@@ -353,19 +374,19 @@ async function exportMonth(value, log) {
   log('Đang nén file...');
   const blob = await zip.generateAsync({ type: 'blob' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `bao-cao-bat-thuong-${value}.zip`; a.click();
-  log(`✅ Đã tải file báo cáo ${r.label}: ${rows.length} bất thường, ${done} ảnh. Hãy lưu file vào nơi an toàn (Google Drive, USB...) rồi mới bấm ②.`);
+  log(`Đã tải báo cáo ${r.label}: ${rows.length} bất thường, ${done} ảnh. Hãy lưu file vào nơi an toàn rồi mới bấm Xóa ảnh.`);
 }
 
 // ================= Nhân viên =================
 async function users() {
   await loadUsers();
-  $('#page').innerHTML = `<div class="row"><h1>Nhân viên & quyền</h1><div class="grow"></div><input id="us" placeholder="🔍 Tìm mã NV, tên..." style="width:220px;margin:0"><button class="btn primary" id="add">＋ Cấp tài khoản mới</button></div>
-    <table class="tbl"><thead><tr><th>Mã NV</th><th>Họ tên</th><th>Tên đăng nhập</th><th>SĐT</th><th>Bộ phận</th><th>Vai trò</th><th>Quyền</th><th>Trạng thái</th><th></th></tr></thead><tbody>
-    ${USERS.map(u => `<tr><td>${esc(u.employee_code || '')}</td><td><b>${esc(u.full_name)}</b></td><td>${esc(u.username)}</td><td>${esc(u.phone || '')}</td><td>${esc(u.department_name || '')}</td>
+  $('#page').innerHTML = `${head('Nhân viên và quyền', `${USERS.filter(u => u.active).length} tài khoản đang hoạt động`, `<div class="search">${ic('search')}<input id="us" placeholder="Tìm mã NV, tên" aria-label="Tìm nhân viên"></div><button class="btn primary" id="add">${ic('user-plus')}Cấp tài khoản</button>`)}
+    <div class="panel tw"><table class="tbl"><thead><tr><th>Họ tên</th><th>Mã NV</th><th>Tên đăng nhập</th><th>Số điện thoại</th><th>Bộ phận</th><th>Vai trò</th><th>Quyền</th><th>Trạng thái</th><th></th></tr></thead><tbody>
+    ${USERS.map(u => `<tr><td><div class="row" style="flex-wrap:nowrap">${avatar(u.full_name)}<b>${esc(u.full_name)}</b></div></td><td><span class="code">${esc(u.employee_code || '')}</span></td><td>${esc(u.username)}</td><td class="num">${esc(u.phone || '')}</td><td>${esc(u.department_name || '')}</td>
       <td>${u.role === 'admin' ? 'Quản lý' : 'Nhân viên'}</td><td>${[u.can_report && 'Báo', u.can_handle && 'Cải thiện'].filter(Boolean).join(', ')}</td>
-      <td>${u.active ? '✅ Hoạt động' : '🔒 Đã khóa'}</td>
-      <td class="nowrap"><button class="btn small" data-e="${u.id}">Sửa</button> ${u.id !== ME.user.id && u.active ? `<button class="btn small ghost" data-i="${u.id}">🔑 Đăng nhập thay</button>` : ''}</td></tr>`).join('')}
-    </tbody></table>`;
+      <td>${u.active ? '<span class="badge st-resolved">Hoạt động</span>' : '<span class="badge st-closed">Đã khóa</span>'}</td>
+      <td class="nowrap" style="text-align:right">${u.id !== ME.user.id && u.active ? `<button class="btn small ghost" data-i="${u.id}">${ic('key-round', 's')}Đăng nhập thay</button>` : ''} <button class="btn small" data-e="${u.id}">Sửa</button></td></tr>`).join('')}
+    </tbody></table></div>`;
   $('#us').oninput = e => { const s = e.target.value.toLowerCase(); $$('.tbl tbody tr').forEach(tr => tr.hidden = !tr.textContent.toLowerCase().includes(s)); };
   $('#add').onclick = () => userForm();
   $$('[data-e]').forEach(b => b.onclick = () => userForm(USERS.find(u => u.id === b.dataset.e)));
@@ -373,19 +394,19 @@ async function users() {
 }
 function userForm(u) {
   const d = $('#drawer'); d.hidden = false;
-  d.innerHTML = `<div class="dr"><h2>${u ? 'Sửa tài khoản' : 'Cấp tài khoản mới'}</h2><form id="uf" class="form">
-    <label>Họ tên *</label><input name="full_name" required value="${esc(u?.full_name || '')}">
-    <label>Mã nhân viên</label><input name="employee_code" value="${esc(u?.employee_code || '')}" placeholder="vd: NV001 (dùng được để đăng nhập)">
-    <label>Tên đăng nhập *</label><input name="username" ${u ? 'disabled' : 'required'} value="${esc(u?.username || '')}" placeholder="vd: nguyenvana (chữ không dấu)">
-    <label>${u ? 'Đặt lại mật khẩu (để trống nếu giữ nguyên)' : 'Mật khẩu ban đầu *'}</label><input name="password" ${u ? '' : 'required'} placeholder="≥ 6 ký tự, nhân viên sẽ được yêu cầu đổi">
-    <label>Số điện thoại</label><input name="phone" value="${esc(u?.phone || '')}">
-    <label>Bộ phận</label><select name="department_id">${options(LOC.departments, u?.department_id, '-- Không --')}</select>
-    <label>Vai trò</label><select name="role"><option value="staff">Nhân viên</option><option value="admin" ${u?.role === 'admin' ? 'selected' : ''}>Quản lý</option></select>
-    <label class="check"><input type="checkbox" name="can_report" ${!u || u.can_report ? 'checked' : ''}> Được báo bất thường</label>
+  d.innerHTML = `<div class="dr"><div class="hd"><h2>${u ? 'Sửa tài khoản' : 'Cấp tài khoản mới'}</h2><button type="button" class="btn icon" id="ux" aria-label="Đóng">${ic('x')}</button></div><form id="uf" class="form bd">
+    <label class="l">Họ tên <em>*</em></label><input name="full_name" required value="${esc(u?.full_name || '')}">
+    <label class="l">Mã nhân viên</label><input name="employee_code" value="${esc(u?.employee_code || '')}" placeholder="vd: NV001 (dùng được để đăng nhập)">
+    <label class="l">Tên đăng nhập <em>*</em></label><input name="username" ${u ? 'disabled' : 'required'} value="${esc(u?.username || '')}" placeholder="vd: nguyenvana (chữ không dấu)">
+    <label class="l">${u ? 'Đặt lại mật khẩu (để trống nếu giữ nguyên)' : 'Mật khẩu ban đầu <em>*</em>'}</label><input name="password" ${u ? '' : 'required'} placeholder="≥ 6 ký tự, nhân viên sẽ được yêu cầu đổi">
+    <label class="l">Số điện thoại</label><input name="phone" value="${esc(u?.phone || '')}">
+    <label class="l">Bộ phận</label><select name="department_id">${options(LOC.departments, u?.department_id, 'Không')}</select>
+    <label class="l">Vai trò</label><select name="role"><option value="staff">Nhân viên</option><option value="admin" ${u?.role === 'admin' ? 'selected' : ''}>Quản lý</option></select>
+    <label class="l">Quyền</label><label class="check"><input type="checkbox" name="can_report" ${!u || u.can_report ? 'checked' : ''}> Được báo bất thường</label>
     <label class="check"><input type="checkbox" name="can_handle" ${!u || u.can_handle ? 'checked' : ''}> Được nhận việc cải thiện (được tag)</label>
     ${u ? `<label class="check"><input type="checkbox" name="active" ${u.active ? 'checked' : ''}> Tài khoản đang hoạt động (bỏ chọn để khóa)</label>` : ''}
-    <div class="row"><button class="btn primary">Lưu</button><button type="button" class="btn ghost" id="cx">Hủy</button></div></form></div>`;
-  $('#cx').onclick = () => d.hidden = true;
+    <div class="row" style="margin-top:20px"><button class="btn primary">Lưu</button><button type="button" class="btn ghost" id="cx">Hủy</button></div></form></div>`;
+  $('#cx').onclick = $('#ux').onclick = () => d.hidden = true; d.onclick = e => { if (e.target === d) d.hidden = true; };
   $('#uf').onsubmit = async e => {
     e.preventDefault(); const f = e.target; const btn = $('button.primary', f); btn.disabled = true;
     const p = { full_name: f.full_name.value.trim(), employee_code: f.employee_code.value.trim().toUpperCase() || null, phone: f.phone.value.trim() || null,
@@ -406,50 +427,50 @@ function userForm(u) {
 // ================= Vị trí, bộ phận, loại =================
 async function loc() {
   await loadLoc();
-  const list = (table, items, child) => items.map(x => `<li><span>${esc(x.name)}</span><button class="btn small ghost" data-ren="${table}/${x.id}">Sửa</button><button class="btn small ghost" data-del="${table}/${x.id}">Xóa</button>
+  const list = (table, items, child) => items.map(x => `<li><div class="n"><span>${esc(x.name)}</span><button class="btn icon small ghost" data-ren="${table}/${x.id}" title="Đổi tên" aria-label="Đổi tên ${esc(x.name)}">${ic('pencil', 's')}</button><button class="btn icon small ghost" data-del="${table}/${x.id}" title="Xóa" aria-label="Xóa ${esc(x.name)}">${ic('trash-2', 's')}</button></div>
     ${child ? `<ul>${child(x)}</ul>` : ''}</li>`).join('');
-  const floors = b => list('floors', LOC.floors.filter(f => f.building_id === b.id)) + `<li><button class="btn small" data-add="floors" data-pk="building_id" data-pv="${b.id}">＋ Tầng</button></li>`;
-  const blds = z => list('buildings', LOC.buildings.filter(b => b.zone_id === z.id), floors) + `<li><button class="btn small" data-add="buildings" data-pk="zone_id" data-pv="${z.id}">＋ Tòa</button></li>`;
-  $('#page').innerHTML = `<h1>Vị trí, bộ phận, loại bất thường</h1><div class="cols">
-    <div class="panel"><h3>Khu › Tòa › Tầng</h3><ul class="tree">${list('zones', LOC.zones, blds)}</ul><button class="btn primary" data-add="zones">＋ Thêm khu</button>
-      <p class="muted small">Mẹo: thêm nhiều tầng một lần bằng cách nhập "1-10" hoặc "B1,B2,Tầng thượng".</p></div>
-    <div><div class="panel"><h3>Bộ phận phụ trách</h3><ul class="tree">${list('departments', LOC.departments)}</ul><button class="btn primary" data-add="departments">＋ Thêm bộ phận</button>
-      <p class="muted small">Gán nhân viên vào bộ phận ở mục "Nhân viên". Khi giao việc mà không tag ai, cả bộ phận sẽ nhận.</p></div>
-    <div class="panel" style="margin-top:16px"><h3>Loại bất thường</h3><ul class="tree">${list('categories', LOC.categories)}</ul><button class="btn primary" data-add="categories">＋ Thêm loại</button>
-      <p class="muted small">Dùng để tổng kết và so sánh theo loại.</p></div></div></div>`;
+  const add = (t, text, pk, pv) => `<button class="btn small" data-add="${t}" ${pk ? `data-pk="${pk}" data-pv="${pv}"` : ''}>${ic('plus', 's')}${text}</button>`;
+  const floors = b => list('floors', LOC.floors.filter(f => f.building_id === b.id)) + `<li>${add('floors', 'Tầng', 'building_id', b.id)}</li>`;
+  const blds = z => list('buildings', LOC.buildings.filter(b => b.zone_id === z.id), floors) + `<li>${add('buildings', 'Tòa', 'zone_id', z.id)}</li>`;
+  const box = (title, items, btn, hint) => panel(title, `<ul class="tree">${items}</ul><p class="muted small" style="margin:12px 0 0">${hint}</p>`, btn);
+  $('#page').innerHTML = `${head('Vị trí, bộ phận, loại')}<div class="cols">
+    ${box('Khu, tòa, tầng', list('zones', LOC.zones, blds), add('zones', 'Thêm khu'), 'Thêm nhiều tầng một lần: nhập 1-10 hoặc B1,B2,Tầng thượng.')}
+    <div class="stack">${box('Bộ phận phụ trách', list('departments', LOC.departments), add('departments', 'Thêm bộ phận'), 'Gán nhân viên vào bộ phận ở mục Nhân viên. Khi giao việc mà không chọn ai, cả bộ phận sẽ nhận.')}
+    ${box('Loại bất thường', list('categories', LOC.categories), add('categories', 'Thêm loại'), 'Dùng để tổng kết và so sánh theo loại.')}</div></div>`;
   const label = { zones: 'khu', buildings: 'tòa', floors: 'tầng', departments: 'bộ phận', categories: 'loại bất thường' };
   const guard = fn => async () => { try { await fn(); } catch (e) { toast(e.message, true); } };
   $$('[data-add]').forEach(b => b.onclick = guard(async () => {
-    const t = b.dataset.add; const v = prompt('Tên ' + label[t] + ' mới:'); if (!v) return;
+    const t = b.dataset.add; const v = await ask({ title: 'Thêm ' + label[t], input: true, ok: 'Thêm', placeholder: t === 'floors' ? 'VD: Tầng 1 hoặc 1-10' : 'Tên ' + label[t] }); if (!v) return;
     let names = [v.trim()];
     if (t === 'floors') { const mm = v.match(/^(\d+)\s*-\s*(\d+)$/); names = mm ? Array.from({ length: +mm[2] - +mm[1] + 1 }, (_, k) => 'Tầng ' + (+mm[1] + k)) : v.split(',').map(s => s.trim()).filter(Boolean); }
     await q(sb.from(t).insert(names.map(name => (b.dataset.pk ? { name, [b.dataset.pk]: +b.dataset.pv } : { name }))));
     loc();
   }));
   $$('[data-ren]').forEach(b => b.onclick = guard(async () => {
-    const [t, id] = b.dataset.ren.split('/'); const v = prompt('Tên mới:', b.parentElement.querySelector('span').textContent);
+    const [t, id] = b.dataset.ren.split('/'); const v = await ask({ title: 'Đổi tên ' + label[t], input: true, ok: 'Lưu', value: b.parentElement.querySelector('span').textContent });
     if (v) { await q(sb.from(t).update({ name: v.trim() }).eq('id', id)); loc(); }
   }));
   $$('[data-del]').forEach(b => b.onclick = guard(async () => {
     const [t, id] = b.dataset.del.split('/');
-    if (confirm('Xóa mục này (kèm các mục con)? Bất thường cũ vẫn giữ nhưng mất tên vị trí/loại này.')) { await q(sb.from(t).delete().eq('id', id)); loc(); }
+    if (await ask({ title: 'Xóa ' + label[t] + ' này?', text: 'Các mục con cũng bị xóa. Bất thường cũ vẫn giữ nhưng mất tên vị trí hoặc loại này.', ok: 'Xóa', danger: true })) { await q(sb.from(t).delete().eq('id', id)); loc(); }
   }));
 }
 
 async function noti() {
   const rows = await DB.notifications();
-  $('#page').innerHTML = `<div class="row"><h1>Thông báo</h1><div class="grow"></div><button class="btn" id="ra">Đánh dấu đã đọc hết</button></div>` +
-    (rows.map(n => `<a class="noti ${n.read ? '' : 'unread'}" href="#inc/${n.incident_id}">${esc(n.message)} <small class="muted">· ${timeAgo(n.created_at)}</small></a>`).join('') || '<p class="muted">Chưa có thông báo.</p>');
+  $('#page').innerHTML = head('Thông báo', '', `<button class="btn" id="ra">${ic('check')}Đánh dấu đã đọc hết</button>`) +
+    `<div class="panel">${rows.map(n => `<a class="noti ${n.read ? '' : 'unread'}" href="#inc/${n.incident_id}"><span class="bx">${ic('bell')}</span><span>${esc(n.message)}<small>${timeAgo(n.created_at)}</small></span></a>`).join('') || blank('bell', 'Chưa có thông báo.')}</div>`;
   $('#ra').onclick = async () => { await DB.readAll(); noti(); badge(); };
 }
 
 function access() {
   const url = location.href.replace(/admin\.html.*$/, '').replace(/#.*$/, '');
   const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
-  $('#page').innerHTML = `<h1>Link cho điện thoại</h1><div class="panel qr" style="max-width:420px">
-    <img src="${qr.createDataURL(8, 8)}"><div><a href="${esc(url)}" target="_blank"><b>${esc(url)}</b></a></div>
-    <button class="btn small" id="cp">Sao chép link</button>
-    <p class="muted small">Link cố định, dùng được mọi nơi (4G, Wi-Fi). Nhân viên quét mã, đăng nhập rồi cài app ra màn hình chính. In mã này dán ở phòng bảo vệ cho tiện.</p></div>`;
+  $('#page').innerHTML = `${head('Link cho điện thoại', '', `<button class="btn" onclick="print()">${ic('printer')}In mã QR</button>`)}<div class="panel"><div class="bd qr">
+    <img src="${qr.createDataURL(8, 8)}" alt="Mã QR mở app tuần tra"><div><a class="url" href="${esc(url)}" target="_blank">${esc(url)}</a>
+    <button class="btn" id="cp">${ic('copy')}Sao chép link</button>
+    <ol><li>Nhân viên quét mã bằng camera điện thoại.</li><li>Đăng nhập bằng mã nhân viên hoặc tên đăng nhập.</li><li>Cài app ra màn hình chính theo hướng dẫn trong mục Tài khoản.</li></ol>
+    <p class="muted small" style="margin-top:12px">Link cố định, dùng được qua 4G và Wi-Fi.</p></div></div></div>`;
   $('#cp').onclick = () => { navigator.clipboard?.writeText(url); toast('Đã sao chép'); };
 }
 start();

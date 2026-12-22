@@ -1,6 +1,6 @@
 // Service worker tối giản: cần có để điện thoại cho "cài đặt ứng dụng".
 // Luôn lấy bản mới nhất; chỉ dùng bản lưu khi mất mạng. Không đụng tới dữ liệu Supabase.
-const CACHE = 'tuantra-cloud-v1';
+const CACHE = 'tuantra-cloud-v3';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {

@@ -26,7 +26,8 @@ function viErr(m) {
 async function q(p) { const { data, error } = await p; if (error) throw new Error(viErr(error.message)); return data; }
 
 function toast(msg, bad) {
-  const t = document.createElement('div'); t.className = 'toast' + (bad ? ' bad' : ''); t.textContent = msg;
+  const t = document.createElement('div'); t.className = 'toast' + (bad ? ' bad' : ''); t.setAttribute('role', 'status');
+  t.innerHTML = ic(bad ? 'circle-alert' : 'circle-check') + `<span>${esc(msg)}</span>`;
   document.body.appendChild(t); setTimeout(() => t.remove(), 3500);
 }
 const fmtDate = d => d ? new Date(d).toLocaleDateString('vi-VN') : '';
@@ -41,7 +42,38 @@ const isOverdue = i => (i.status === 'new' || i.status === 'in_progress') && i.d
 const nameOf = (list, id) => (LOC[list].find(x => x.id == id) || {}).name || '';
 const locText = i => [i.zone_name, i.building_name, i.floor_name].filter(Boolean).join(' › ') + (i.location_note ? ` (${i.location_note})` : '');
 const statusBadge = s => `<span class="badge st-${s}">${esc(STATUS[s])}</span>`;
-const sevBadge = s => s === 'normal' ? '' : `<span class="badge sev-${s}">${esc(SEVERITY[s])}</span>`;
+const sevBadge = s => `<span class="sev sev-${s}"><span class="lv"><i></i><i></i><i></i><i></i></span>${esc(SEVERITY[s])}</span>`;
+const code = id => `<span class="code">#${String(id).padStart(4, '0')}</span>`;
+const initials = name => esc(String(name || '?').trim().split(/\s+/).slice(-2).map(w => w[0]).join('').toUpperCase());
+const avatar = name => `<span class="ava">${initials(name)}</span>`;
+const blank = (icon, text) => `<div class="blank">${ic(icon)}${esc(text)}</div>`;
+
+// Hộp thoại hỏi/xác nhận. Trả về null nếu hủy; true (hoặc nội dung đã nhập) nếu đồng ý.
+// VD: if (await ask({ title: 'Xóa?', text: '...', ok: 'Xóa', danger: true })) ...
+function ask({ title, text = '', ok = 'Đồng ý', danger = false, input = false, value = '', placeholder = '' }) {
+  return new Promise(resolve => {
+    const m = document.createElement('div'); m.className = 'modal';
+    m.innerHTML = `<form role="dialog" aria-modal="true" aria-label="${esc(title)}"><h2>${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ''}
+      ${input ? `<input name="v" value="${esc(value)}" placeholder="${esc(placeholder)}" required>` : ''}
+      <div class="acts"><button type="button" class="btn" data-no>Hủy</button><button class="btn ${danger ? 'danger solid' : 'primary'}">${esc(ok)}</button></div></form>`;
+    const key = e => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } };
+    const done = v => { document.removeEventListener('keydown', key, true); m.remove(); resolve(v); };
+    document.addEventListener('keydown', key, true);
+    m.onclick = e => { if (e.target === m || e.target.closest('[data-no]')) done(null); };
+    $('form', m).onsubmit = e => { e.preventDefault(); done(input ? e.target.v.value.trim() || null : true); };
+    document.body.appendChild(m);
+    (input ? $('input', m) : $(danger ? '[data-no]' : '.btn.primary', m)).focus();
+  });
+}
+// Bấm vào ảnh để xem lớn
+document.addEventListener('click', e => {
+  const b = e.target.closest('.shot'); if (!b) return;
+  const v = document.createElement('div'); v.className = 'lightbox';
+  v.innerHTML = `<img src="${esc($('img', b).src)}" alt=""><button class="btn icon" aria-label="Đóng">${ic('x')}</button>`;
+  const key = k => { if (k.key === 'Escape') { k.stopPropagation(); close(); } };
+  const close = () => { document.removeEventListener('keydown', key, true); v.remove(); };
+  document.addEventListener('keydown', key, true); v.onclick = close; document.body.appendChild(v); $('button', v).focus();
+});
 const options = (list, sel, empty = '-- Chọn --') => `<option value="">${empty}</option>` + list.map(x => `<option value="${x.id}" ${x.id == sel ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
 const personName = p => p ? p.full_name + (p.employee_code ? ` (${p.employee_code})` : '') : '';
 
@@ -108,6 +140,12 @@ const DB = {
     const { count } = await sb.from('notifications').select('id', { count: 'exact', head: true }).eq('user_id', ME.user.id).eq('read', false);
     return count || 0;
   },
+  // Đếm số bất thường theo từng trạng thái (đếm trên máy chủ, không tải dữ liệu về)
+  async counts() {
+    const c = async build => { const { count, error } = await build(sb.from('incidents').select('id', { count: 'exact', head: true })); if (error) throw new Error(viErr(error.message)); return count || 0; };
+    const [n, p, r, d, overdue] = await Promise.all([...Object.keys(STATUS).map(k => c(x => x.eq('status', k))), c(x => x.in('status', ['new', 'in_progress']).lt('due_date', today()))]);
+    return { new: n, in_progress: p, resolved: r, closed: d, overdue, '': n + p + r + d };
+  },
   async locations() {
     const [zones, buildings, floors, departments, categories] = await Promise.all(['zones', 'buildings', 'floors', 'departments', 'categories']
       .map(t => q(sb.from(t).select('*').order(t === 'floors' ? 'id' : 'name'))));
@@ -120,7 +158,8 @@ const DB = {
   },
   async incidents(f = {}) {
     let r = sb.from('incidents').select(INC_COLS).order('id', { ascending: false }).limit(f.limit || 300);
-    if (f.status) r = r.eq('status', f.status);
+    if (f.status === 'overdue') r = r.in('status', ['new', 'in_progress']).lt('due_date', today());
+    else if (f.status) r = r.eq('status', f.status);
     if (f.zone_id) r = r.eq('zone_id', f.zone_id);
     if (f.department_id) r = r.eq('department_id', f.department_id);
     if (f.category_id) r = r.eq('category_id', f.category_id);
@@ -186,27 +225,27 @@ async function loadMe() {
 }
 async function loadLoc() { LOC = await DB.locations(); return LOC; }
 
+function authScreen(sub, body) {
+  document.body.className = 'auth';
+  document.body.innerHTML = `<div class="login"><header><img src="icon.svg" alt=""><div><h1>${esc(TT_CONFIG.orgName)}</h1><small>${sub}</small></div></header>${body}</div>`;
+}
 function showLogin() {
-  document.body.className = document.body.className.replace('desk', 'mobile');
-  document.body.innerHTML = `<div class="login">
-    <img src="icon.svg" width="72"><h1>${esc(TT_CONFIG.orgName)}</h1>
-    <form id="lf"><input name="username" placeholder="Tên đăng nhập hoặc mã NV" autocapitalize="none" autocomplete="username" required>
-    <input name="password" type="password" placeholder="Mật khẩu" autocomplete="current-password" required>
-    <button class="btn primary big">Đăng nhập</button></form></div>`;
+  authScreen('Đăng nhập để tiếp tục', `<form id="lf" class="form">
+    <label class="l" for="lu">Tên đăng nhập hoặc mã nhân viên</label><input id="lu" name="username" autocapitalize="none" autocomplete="username" required>
+    <label class="l" for="lp">Mật khẩu</label><input id="lp" name="password" type="password" autocomplete="current-password" required>
+    <button class="btn primary big">Đăng nhập</button></form><p class="foot muted small">Quên mật khẩu? Liên hệ quản lý để được đặt lại.</p>`);
   $('#lf').onsubmit = async e => {
-    e.preventDefault(); const b = $('#lf button'); b.disabled = true;
+    e.preventDefault(); const b = $('#lf button'); b.disabled = true; b.textContent = 'Đang đăng nhập...';
     try { await DB.login(e.target.username.value.trim(), e.target.password.value); location.reload(); }
-    catch (err) { toast(err.message, true); b.disabled = false; }
+    catch (err) { toast(err.message, true); b.disabled = false; b.textContent = 'Đăng nhập'; }
   };
 }
 function forceChangePassword() {
-  document.body.innerHTML = `<div class="login"><img src="icon.svg" width="64"><h1>Đặt mật khẩu mới</h1>
-    <p class="muted">Xin chào ${esc(ME.user.full_name)}. Lần đầu đăng nhập, hãy đặt mật khẩu của riêng bạn.</p>
-    <form id="cf"><input type="password" name="old_password" placeholder="Mật khẩu hiện tại" required>
-    <input type="password" name="new_password" placeholder="Mật khẩu mới (≥ 6 ký tự)" required minlength="6">
-    <input type="password" name="again" placeholder="Nhập lại mật khẩu mới" required>
-    <button class="btn primary big">Lưu mật khẩu</button></form>
-    <button class="btn ghost" onclick="logout()" style="margin-top:10px">Đăng xuất</button></div>`;
+  authScreen('Đặt mật khẩu mới', `<form id="cf" class="form"><p style="margin-top:14px">Xin chào <b>${esc(ME.user.full_name)}</b>. Lần đầu đăng nhập, hãy đặt mật khẩu của riêng bạn.</p>
+    <label class="l" for="c1">Mật khẩu hiện tại</label><input id="c1" type="password" name="old_password" autocomplete="current-password" required>
+    <label class="l" for="c2">Mật khẩu mới (từ 6 ký tự)</label><input id="c2" type="password" name="new_password" autocomplete="new-password" required minlength="6">
+    <label class="l" for="c3">Nhập lại mật khẩu mới</label><input id="c3" type="password" name="again" autocomplete="new-password" required>
+    <button class="btn primary big">Lưu mật khẩu</button></form><p class="foot"><button class="btn ghost" onclick="logout()">Đăng xuất</button></p>`);
   $('#cf').onsubmit = async e => {
     e.preventDefault(); const f = e.target;
     if (f.new_password.value !== f.again.value) return toast('Hai mật khẩu mới không khớp', true);
@@ -239,66 +278,78 @@ async function impersonate(userId) {
 }
 
 // ---------- Thành phần giao diện ----------
+// Dải ảnh nhỏ có nút bỏ ảnh; onChange chạy sau khi bỏ
+function thumbRow(row, list, onChange) {
+  row.innerHTML = list.map((f, i) => `<div class="thumb"><img src="${URL.createObjectURL(f)}" alt="Ảnh ${i + 1}"><button type="button" data-i="${i}" aria-label="Bỏ ảnh ${i + 1}">${ic('x')}</button></div>`).join('');
+  row.onclick = e => { const b = e.target.closest('[data-i]'); if (b) { list.splice(b.dataset.i, 1); thumbRow(row, list, onChange); onChange && onChange(); } };
+}
 function photoPicker(el) {
   const files = [];
-  el.innerHTML = `<div class="photos-row"></div>
-    <label class="btn ghost"><input type="file" accept="image/*" capture="environment" hidden>📷 Chụp ảnh</label>
-    <label class="btn ghost"><input type="file" accept="image/*" multiple hidden>🖼️ Thư viện</label>`;
+  el.innerHTML = `<div class="photos-row"></div><div class="row">
+    <label class="btn"><input type="file" accept="image/*" capture="environment" hidden>${ic('camera')}Chụp ảnh</label>
+    <label class="btn"><input type="file" accept="image/*" multiple hidden>${ic('image')}Thư viện</label></div>`;
   const row = $('.photos-row', el);
-  const render = () => row.innerHTML = files.map((f, i) => `<div class="thumb"><img src="${URL.createObjectURL(f)}"><b data-i="${i}">×</b></div>`).join('');
-  row.onclick = e => { if (e.target.dataset.i) { files.splice(e.target.dataset.i, 1); render(); } };
   $$('input', el).forEach(inp => inp.onchange = async () => {
     for (const f of inp.files) if (files.length < 10) files.push(await compress(f));
-    inp.value = ''; render();
+    inp.value = ''; thumbRow(row, files);
   });
   return { files };
 }
 function userTagger(el, users, selected = []) {
   const sel = new Set(selected);
-  el.innerHTML = `<input class="tag-search" placeholder="🔍 Tìm tên hoặc mã NV..."><div class="tag-list"></div>`;
+  el.classList.add('tagger');
+  el.innerHTML = `<div class="search">${ic('search')}<input class="tag-search" placeholder="Tìm tên, mã NV hoặc bộ phận" aria-label="Tìm người"></div><div class="tag-list"></div>`;
   const list = $('.tag-list', el), qi = $('.tag-search', el);
   const render = () => {
     const s = qi.value.toLowerCase();
     const shown = users.filter(u => u.can_handle && u.active && (sel.has(u.id) || !s || u.full_name.toLowerCase().includes(s) || (u.department_name || '').toLowerCase().includes(s) || (u.employee_code || '').toLowerCase().includes(s)));
-    list.innerHTML = shown.map(u => `<span class="chip ${sel.has(u.id) ? 'on' : ''}" data-id="${u.id}">${sel.has(u.id) ? '✓ ' : '@'}${esc(u.full_name)}${u.employee_code ? ` <small>${esc(u.employee_code)}</small>` : ''}${u.department_name ? ` <small>${esc(u.department_name)}</small>` : ''}</span>`).join('') || '<small class="muted">Không có ai</small>';
+    list.innerHTML = shown.map(u => `<button type="button" class="person ${sel.has(u.id) ? 'on' : ''}" data-id="${u.id}" aria-pressed="${sel.has(u.id)}">${avatar(u.full_name)}
+      <span>${esc(u.full_name)}<small>${esc([u.employee_code, u.department_name].filter(Boolean).join(' · '))}</small></span><span class="tick">${ic('check')}</span></button>`).join('') || '<p class="muted pad small">Không tìm thấy ai</p>';
   };
-  list.onclick = e => { const c = e.target.closest('.chip'); if (!c) return; const id = c.dataset.id; sel.has(id) ? sel.delete(id) : sel.add(id); render(); };
+  list.onclick = e => { const c = e.target.closest('.person'); if (!c) return; const id = c.dataset.id, top = list.scrollTop; sel.has(id) ? sel.delete(id) : sel.add(id); render(); list.scrollTop = top; };
+  qi.onkeydown = e => { if (e.key === 'Enter') e.preventDefault(); };
   qi.oninput = render; render();
   return { get: () => [...sel] };
 }
 function locationSelects(form) {
   const z = form.zone_id, b = form.building_id, f = form.floor_id;
-  z.innerHTML = options(LOC.zones, null, '-- Khu --');
-  const fillB = () => { b.innerHTML = options(LOC.buildings.filter(x => x.zone_id == z.value), null, '-- Tòa --'); fillF(); };
-  const fillF = () => { f.innerHTML = options(LOC.floors.filter(x => x.building_id == b.value), null, '-- Tầng --'); };
+  z.innerHTML = options(LOC.zones, null, 'Khu');
+  const fillB = () => { b.innerHTML = options(LOC.buildings.filter(x => x.zone_id == z.value), null, 'Tòa'); fillF(); };
+  const fillF = () => { f.innerHTML = options(LOC.floors.filter(x => x.building_id == b.value), null, 'Tầng'); };
   z.onchange = fillB; b.onchange = fillF; fillB();
-  if (form.department_id) form.department_id.innerHTML = options(LOC.departments, null, '-- Bộ phận phụ trách --');
-  if (form.category_id) form.category_id.innerHTML = options(LOC.categories, null, '-- Loại bất thường --');
+  if (form.department_id) form.department_id.innerHTML = options(LOC.departments, null, 'Chọn bộ phận');
+  if (form.category_id) form.category_id.innerHTML = options(LOC.categories, null, 'Chọn loại');
 }
-const pics = list => list.map(p => `<a href="${imgUrl(p)}" target="_blank"><img src="${imgUrl(p)}" loading="lazy"></a>`).join('');
+const pics = list => list.map(p => `<button type="button" class="shot"><img src="${esc(imgUrl(p))}" alt="Ảnh bất thường" loading="lazy"></button>`).join('');
 function beforeAfter(i) {
-  if (i.photos_purged) return `<div class="box muted">🗄️ Ảnh của bất thường này đã được lưu vào file báo cáo tháng và xóa khỏi hệ thống.</div>`;
-  return `<div class="ba">
-    <div><b>Trước</b><div class="photos-row">${pics(i.before) || '<small class="muted">Không có ảnh</small>'}</div></div>
-    <div><b>Sau cải thiện</b><div class="photos-row">${pics(i.after) || '<small class="muted">Chưa có</small>'}</div></div></div>`;
+  if (i.photos_purged) return `<div class="note">${ic('archive')}<span>Ảnh của bất thường này đã được lưu vào file báo cáo tháng và xóa khỏi hệ thống.</span></div>`;
+  const side = (title, list, none) => `<div><h4>${title}<span>${list.length ? list.length + ' ảnh' : ''}</span></h4>${list.length ? `<div class="shots">${pics(list)}</div>` : `<div class="empty">${ic('image')}${none}</div>`}</div>`;
+  return `<div class="ba">${side('Trước', i.before, 'Không có ảnh')}${side('Sau cải thiện', i.after, 'Chưa có ảnh')}</div>`;
+}
+// Thanh 4 trạng thái: đang ở đâu trong quy trình
+function flowBar(i) {
+  const keys = Object.keys(STATUS), at = keys.indexOf(i.status);
+  return `<ol class="flow">${keys.map((k, n) => `<li class="${n < at ? 'past' : n === at ? 'now' : ''}">${STATUS[k]}</li>`).join('')}</ol>`;
 }
 function infoBox(i) {
-  return `<div class="info">
-    ${i.category_name ? `<div>🏷️ Loại: ${esc(i.category_name)}</div>` : ''}
-    <div>📍 ${esc(locText(i) || 'Chưa rõ')}</div>
-    <div>🏢 Bộ phận: ${esc(i.department_name || 'Chưa rõ')}</div>
-    <div>🙋 Người phát hiện: ${esc(i.reporter_name)}${i.reporter_code ? ` (${esc(i.reporter_code)})` : ''} · ${fmtTime(i.created_at)}</div>
-    <div>👷 Người cải thiện: ${esc(i.assignee_names || (i.self_handled ? i.reporter_name : 'Chưa giao'))}</div>
-    ${i.improve_note ? `<div>📝 Yêu cầu: ${esc(i.improve_note)}</div>` : ''}
-    ${i.due_date ? `<div>⏰ Hạn: ${fmtDate(i.due_date)}${isOverdue(i) ? ' <span class="badge st-new">Quá hạn</span>' : ''}</div>` : ''}
-  </div>`;
+  const row = (label, html) => html ? `<div><dt>${label}</dt><dd>${html}</dd></div>` : '';
+  return `<dl class="info">
+    ${row('Vị trí', esc(locText(i) || 'Chưa rõ'))}
+    ${row('Loại', esc(i.category_name || ''))}
+    ${row('Mức độ', sevBadge(i.severity))}
+    ${row('Bộ phận', esc(i.department_name || 'Chưa rõ'))}
+    ${row('Người phát hiện', `${esc(i.reporter_name)}${i.reporter_code ? ` (${esc(i.reporter_code)})` : ''}<br><small class="muted">${fmtTime(i.created_at)}</small>`)}
+    ${row('Người cải thiện', esc(i.assignee_names || (i.self_handled ? i.reporter_name : 'Chưa giao')))}
+    ${row('Yêu cầu', esc(i.improve_note || ''))}
+    ${row('Hạn', i.due_date ? `<span class="${isOverdue(i) ? 'late' : ''}">${fmtDate(i.due_date)}${isOverdue(i) ? ' · Quá hạn' : ''}</span>` : '')}
+  </dl>`;
 }
 function timeline(i) {
   return i.updates.map(u => `<div class="tl">
-    <div class="tl-head"><b>${esc(u.full_name)}</b>${u.employee_code ? ` <small class="muted">${esc(u.employee_code)}</small>` : ''} <small class="muted">${fmtTime(u.created_at)}</small>
-      ${u.status_to ? statusBadge(u.status_to) : ''}</div>
-    ${u.note ? `<div>${esc(u.note)}</div>` : ''}
-    ${u.photos.length ? `<div class="photos-row">${pics(u.photos)}</div>` : ''}
+    <div class="tl-head"><b>${esc(u.full_name)}</b> ${u.status_to ? statusBadge(u.status_to) : ''}</div>
+    <small class="muted">${u.employee_code ? esc(u.employee_code) + ' · ' : ''}${fmtTime(u.created_at)}</small>
+    ${u.note ? `<p>${esc(u.note)}</p>` : ''}
+    ${u.photos.length ? `<div class="shots sm">${pics(u.photos)}</div>` : ''}
   </div>`).join('');
 }
 // Khung hành động "Cải thiện" dùng chung cho điện thoại và quản lý
@@ -308,27 +359,27 @@ function actionForm(i, users, onDone) {
   const canClose = ME.user.role === 'admin' || i.reporter_id === ME.user.id;
   const open = i.status === 'new' || i.status === 'in_progress';
   let html;
-  if (open && canFix) html = `<h3>🛠️ Cải thiện</h3><label>Ảnh sau cải thiện</label><div class="pp"></div>
-    <textarea name="note" rows="2" placeholder="Đã làm gì để cải thiện / tiến độ..."></textarea>
-    <button type="button" class="btn primary big" data-st="resolved">✅ Đã cải thiện xong</button>
-    <button type="button" class="btn big" data-st="in_progress">💬 Cập nhật tiến độ</button>
-    <details><summary>@ Giao thêm người cải thiện</summary><div class="tg"></div><button type="button" class="btn" data-st="">Giao việc</button></details>`;
-  else if (i.status === 'resolved' && canClose) html = `<h3>Kiểm tra kết quả cải thiện</h3>
-    <textarea name="note" rows="2" placeholder="Nhận xét (nếu có)..."></textarea><div class="pp"></div>
-    <button type="button" class="btn primary big" data-st="closed">👍 Đạt, đóng lại</button>
-    <button type="button" class="btn big danger" data-st="in_progress">↩️ Chưa đạt, cải thiện lại</button>`;
-  else if (i.status === 'closed' && canClose) html = `<textarea name="note" rows="2" placeholder="Lý do mở lại..."></textarea><div class="pp"></div>
-    <button type="button" class="btn big" data-st="in_progress">↩️ Mở lại để cải thiện</button>`;
-  else html = `<h3>Bình luận</h3><div class="pp"></div><textarea name="note" rows="2" placeholder="Ghi chú..."></textarea><button type="button" class="btn big" data-st="">Gửi</button>`;
-  const f = document.createElement('form'); f.className = 'form'; f.innerHTML = html;
+  if (open && canFix) html = `<h3>Cải thiện</h3><div class="pp"></div>
+    <textarea name="note" rows="2" placeholder="Đã làm gì để cải thiện, tiến độ đến đâu" aria-label="Ghi chú cải thiện"></textarea>
+    <button type="button" class="btn primary big" data-st="resolved">${ic('circle-check')}Đã cải thiện xong</button>
+    <button type="button" class="btn big" data-st="in_progress">${ic('message-square')}Cập nhật tiến độ</button>
+    <details><summary>Giao thêm người cải thiện</summary><div class="tg"></div><button type="button" class="btn big" data-st="">${ic('user-plus')}Giao việc</button></details>`;
+  else if (i.status === 'resolved' && canClose) html = `<h3>Kiểm tra kết quả cải thiện</h3><div class="pp"></div>
+    <textarea name="note" rows="2" placeholder="Nhận xét (nếu có)" aria-label="Nhận xét"></textarea>
+    <button type="button" class="btn primary big" data-st="closed">${ic('circle-check')}Đạt, đóng lại</button>
+    <button type="button" class="btn big danger" data-st="in_progress">${ic('rotate-ccw')}Chưa đạt, cải thiện lại</button>`;
+  else if (i.status === 'closed' && canClose) html = `<h3>Mở lại</h3><div class="pp"></div><textarea name="note" rows="2" placeholder="Lý do mở lại" aria-label="Lý do mở lại"></textarea>
+    <button type="button" class="btn big" data-st="in_progress">${ic('rotate-ccw')}Mở lại để cải thiện</button>`;
+  else html = `<h3>Bình luận</h3><div class="pp"></div><textarea name="note" rows="2" placeholder="Ghi chú" aria-label="Ghi chú"></textarea><button type="button" class="btn big" data-st="">${ic('send')}Gửi</button>`;
+  const f = document.createElement('form'); f.className = 'form actbox'; f.innerHTML = html; f.onsubmit = e => e.preventDefault();
   const pp = photoPicker($('.pp', f));
   const tg = $('.tg', f) ? userTagger($('.tg', f), users.filter(u => !i.assignees.some(a => a.id === u.id))) : { get: () => [] };
   $$('[data-st]', f).forEach(btn => btn.onclick = async () => {
     const st = btn.dataset.st;
-    if (st === 'resolved' && !pp.files.length && !confirm('Chưa có ảnh sau cải thiện. Vẫn gửi?')) return;
-    btn.disabled = true; const label = btn.textContent; btn.textContent = 'Đang gửi...';
+    if (st === 'resolved' && !pp.files.length && !await ask({ title: 'Chưa có ảnh sau cải thiện', text: 'Nên chụp ảnh sau để người phát hiện kiểm tra. Anh/chị vẫn muốn gửi?', ok: 'Vẫn gửi' })) return;
+    btn.disabled = true; const label = btn.innerHTML; btn.textContent = 'Đang gửi...';
     try { await DB.addUpdate(i.id, f.note.value, st, tg.get(), pp.files); toast('Đã cập nhật'); onDone(); }
-    catch (err) { toast(err.message, true); btn.disabled = false; btn.textContent = label; }
+    catch (err) { toast(err.message, true); btn.disabled = false; btn.innerHTML = label; }
   });
   return f;
 }
