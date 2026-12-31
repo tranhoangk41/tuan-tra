@@ -36,7 +36,7 @@ Sửa file rồi lưu, trang tự cập nhật.
 | Trang Tổng kết và so sánh | `src/components/admin/summary.tsx` |
 | Báo cáo tháng, dọn ảnh | `src/components/admin/archive.tsx` |
 | Đọc và ghi dữ liệu | `src/lib/db.ts` |
-| AI nhận diện bất thường (câu lệnh cho AI, model) | `supabase/functions/analyze/index.ts` |
+| AI nhận diện bất thường (câu lệnh cho AI, model) | `may-ai/may-ai.mjs` |
 | Tải ảnh lên, xem ảnh | `src/lib/photos.ts` |
 | Biểu đồ (đường, cột, bản đồ nhiệt) | `src/components/admin/charts.tsx` |
 | Số liệu cho trang Tổng kết | `src/lib/report.ts` |
@@ -66,15 +66,19 @@ Muốn quay về kho ảnh Supabase thì đặt `photoStore: 'supabase'`. Ảnh 
 
 ## AI nhận diện bất thường
 
-Chụp ảnh xong, AI (Google Gemini) xem ảnh và điền sẵn tên, loại bất thường. Người báo kiểm tra lại, điền vị trí và phần còn lại. AI lỗi hoặc hết lượt thì vẫn tự điền và gửi bình thường. Loại lấy từ trang **Vị trí, bộ phận, loại**.
+Chụp ảnh xong, AI chạy trên **máy tính công ty** xem ảnh và điền sẵn tên, loại bất thường. Người báo kiểm tra lại, điền vị trí và phần còn lại. Máy tắt hoặc AI lỗi thì vẫn tự điền và gửi bình thường. Loại lấy từ trang **Vị trí, bộ phận, loại**.
+
+Ảnh không gửi cho công ty AI nào. Bản thu nhỏ đi qua Supabase và bị xóa khỏi hàng chờ ngay khi AI xem xong. Máy công ty chỉ gọi ra ngoài nên không cần mở cổng hay tên miền.
 
 Cài một lần:
 
-1. Tạo khóa ở https://aistudio.google.com/apikey.
-2. Supabase › Edge Functions › Secrets, thêm `GEMINI_API_KEY`.
-3. Supabase › Edge Functions, tạo hàm tên `analyze` với mã trong `supabase/functions/analyze/index.ts`, tắt **Verify JWT** (hàm tự kiểm tra đăng nhập).
+1. Supabase › SQL Editor, chạy `supabase/ai-may-cong-ty.sql`.
+2. Cũng ở SQL Editor, chạy `select public.ai_new_token();` rồi chép mã hiện ra. Mã này như mật khẩu, không gửi cho ai. Chạy lại lệnh này là có mã mới, mã cũ hết tác dụng.
+3. Trên máy công ty, cài [Node.js](https://nodejs.org) bản LTS và [Ollama](https://ollama.com/download).
+4. Chép thư mục `may-ai` vào máy, bấm đúp `chay-may-ai.bat`, dán mã. Lần đầu máy tải AI về, khoảng 3 GB.
+5. Muốn tự chạy khi mở máy: bấm Windows + R, gõ `shell:startup`, đặt lối tắt của `chay-may-ai.bat` vào đó. Tắt chế độ ngủ của máy.
 
-Gói miễn phí của Gemini: Google được dùng ảnh gửi lên để cải tiến sản phẩm và người của họ có thể xem. Bật thanh toán cho dự án Google thì không còn vậy, mã giữ nguyên. Muốn tắt AI, đặt `aiAnalyze: false` trong `src/lib/config.ts`.
+Đổi AI: sửa `model` trong `may-ai/cau-hinh.json`. Muốn tắt hẳn, đặt `aiAnalyze: false` trong `src/lib/config.ts`.
 
 ## Thông báo về điện thoại
 

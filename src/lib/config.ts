@@ -9,7 +9,7 @@ export const CONFIG = {
   // Nơi lưu ẢNH MỚI: 'cloudinary' hoặc 'supabase'. Ảnh cũ ở đâu vẫn xem được ở đó.
   // Chỉ đổi sang 'cloudinary' sau khi đã làm xong mục "Cloudinary" trong README.md.
   photoStore: 'cloudinary' as 'cloudinary' | 'supabase',
-  // AI xem ảnh rồi điền sẵn tên và loại bất thường. Đặt false để tắt.
+  // AI trên máy công ty xem ảnh rồi điền sẵn tên và loại bất thường. Đặt false để tắt.
   aiAnalyze: true,
 };
 

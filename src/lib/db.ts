@@ -137,10 +137,17 @@ export const db = {
     await sb.from('notifications').update({ read: true }).eq('user_id', uid()).eq('incident_id', id);
     return i;
   },
-  /** AI xem tối đa 3 ảnh đầu, gợi ý tên và loại bất thường. Ảnh thu nhỏ riêng cho AI để gửi nhanh. */
+  /** AI trên máy công ty xem tối đa 3 ảnh đầu, gợi ý tên và loại bất thường. Ảnh thu nhỏ riêng cho AI để gửi nhanh. */
   async analyze(files: File[]): Promise<{ title: string; category_id: number | null }> {
     const images = await Promise.all(files.slice(0, 3).map(async f => toBase64(await compress(f, 1024, 0.7))));
-    return callFn('analyze', { images });
+    const id = await q<string>(sb.rpc('ai_request', { p_images: images }));
+    for (const end = Date.now() + 60_000; Date.now() < end;) { // máy công ty đang xem, 1,5 giây hỏi lại một lần
+      await new Promise(r => setTimeout(r, 1500));
+      const r = await q<{ status: string; title: string; category_id: number | null }>(sb.rpc('ai_result', { p_id: id }));
+      if (r.status === 'done') return r;
+      if (r.status === 'error') throw new Error('AI chưa xem được ảnh');
+    }
+    throw new Error('AI trả lời quá lâu');
   },
   async createIncident(data: object, before: File[], after: File[]): Promise<number> {
     const [photos, after_photos] = await Promise.all([uploadPhotos(before, uid()), uploadPhotos(after, uid())]);
