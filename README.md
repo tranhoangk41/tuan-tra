@@ -36,6 +36,7 @@ Sửa file rồi lưu, trang tự cập nhật.
 | Trang Tổng kết và so sánh | `src/components/admin/summary.tsx` |
 | Báo cáo tháng, dọn ảnh | `src/components/admin/archive.tsx` |
 | Đọc và ghi dữ liệu | `src/lib/db.ts` |
+| AI nhận diện bất thường (câu lệnh cho AI, model) | `supabase/functions/analyze/index.ts` |
 | Tải ảnh lên, xem ảnh | `src/lib/photos.ts` |
 | Biểu đồ (đường, cột, bản đồ nhiệt) | `src/components/admin/charts.tsx` |
 | Số liệu cho trang Tổng kết | `src/lib/report.ts` |
@@ -62,6 +63,18 @@ Khóa bí mật không nằm trong kho này. Hàm `cloudinary` trên Supabase gi
 Nếu Cloudinary không nhận ảnh (khóa sai, hết hạn mức), app tự lưu ảnh đó ở Supabase để nhân viên vẫn báo được. Trang **Báo cáo tháng, dọn ảnh** sẽ ghi rõ lý do.
 
 Muốn quay về kho ảnh Supabase thì đặt `photoStore: 'supabase'`. Ảnh đã lưu ở nơi nào vẫn xem được ở nơi đó.
+
+## AI nhận diện bất thường
+
+Chụp ảnh xong, AI (Google Gemini) xem ảnh và điền sẵn tên, loại bất thường. Người báo kiểm tra lại, điền vị trí và phần còn lại. AI lỗi hoặc hết lượt thì vẫn tự điền và gửi bình thường. Loại lấy từ trang **Vị trí, bộ phận, loại**.
+
+Cài một lần:
+
+1. Tạo khóa ở https://aistudio.google.com/apikey.
+2. Supabase › Edge Functions › Secrets, thêm `GEMINI_API_KEY`.
+3. Supabase › Edge Functions, tạo hàm tên `analyze` với mã trong `supabase/functions/analyze/index.ts`, tắt **Verify JWT** (hàm tự kiểm tra đăng nhập).
+
+Gói miễn phí của Gemini: Google được dùng ảnh gửi lên để cải tiến sản phẩm và người của họ có thể xem. Bật thanh toán cho dự án Google thì không còn vậy, mã giữ nguyên. Muốn tắt AI, đặt `aiAnalyze: false` trong `src/lib/config.ts`.
 
 ## Thông báo về điện thoại
 

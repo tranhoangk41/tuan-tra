@@ -100,6 +100,6 @@ return {
   from: t => new Q(t), rpc: (n, a) => ok(RPC[n](a)),
   auth: { getSession: () => ok({ session: { user: {} } }), getUser: () => ok({ user: { email: 'demo' } }), signInWithPassword: () => ok({}), updateUser: () => ok({}), signOut: () => ok({}), setSession: () => ok({}), verifyOtp: () => ok({}) },
   storage: { from: () => ({ upload: (p, f) => { IMGOF[p] = URL.createObjectURL(f); return ok({}); }, createSignedUrls: ps => ok(ps.map(path => ({ path, signedUrl: IMGOF[path] }))), remove: () => ok({}) }) },
-  functions: { invoke: (n, { body: b }) => { if (b.action === 'create') db.profiles.push(P('u' + Date.now(), b.full_name, b.employee_code, b.username, +b.department_id || null, b.role, { can_report: b.can_report, can_handle: b.can_handle, phone: b.phone })); if (b.action === 'set_active') by('profiles', b.user_id).active = b.active; return ok({}); } },
+  functions: { invoke: (n, { body: b }) => { if (n === 'analyze') return new Promise(r => setTimeout(() => r({ data: { title: 'Rò rỉ nước ống trên trần', category_id: 2 }, error: null }), 1500)); if (b.action === 'create') db.profiles.push(P('u' + Date.now(), b.full_name, b.employee_code, b.username, +b.department_id || null, b.role, { can_report: b.can_report, can_handle: b.can_handle, phone: b.phone })); if (b.action === 'set_active') by('profiles', b.user_id).active = b.active; return ok({}); } },
 };
 }

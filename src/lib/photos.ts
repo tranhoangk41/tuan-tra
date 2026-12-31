@@ -28,6 +28,13 @@ export async function compress(file: File, max = 1280, quality = 0.72): Promise<
   } catch { return file; }
 }
 
+export const toBase64 = (f: File) => new Promise<string>((done, fail) => {
+  const r = new FileReader();
+  r.onload = () => done(String(r.result).split(',')[1]);
+  r.onerror = () => fail(new Error('Không đọc được ảnh'));
+  r.readAsDataURL(f);
+});
+
 async function uploadCloudinary(f: File): Promise<string> {
   const s = await callFn<{ url: string; public_id: string; fields: Record<string, string> }>('cloudinary', { action: 'sign' });
   const form = new FormData();

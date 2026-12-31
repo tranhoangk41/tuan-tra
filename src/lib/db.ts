@@ -3,7 +3,7 @@
 // ====================================================================
 import { cacheClear } from './cache';
 import { isoDay, personName } from './format';
-import { loadUrls, uploadPhotos } from './photos';
+import { compress, loadUrls, toBase64, uploadPhotos } from './photos';
 import { pushOff } from './push';
 import { callFn, fetchAll, q, sb, viErr } from './supabase';
 import type { Counts, Incident, IncidentFilter, Locations, LocTable, Me, Notification, User } from './types';
@@ -136,6 +136,11 @@ export const db = {
     showPhotos(i.photos.map(p => p.path));
     await sb.from('notifications').update({ read: true }).eq('user_id', uid()).eq('incident_id', id);
     return i;
+  },
+  /** AI xem tối đa 3 ảnh đầu, gợi ý tên và loại bất thường. Ảnh thu nhỏ riêng cho AI để gửi nhanh. */
+  async analyze(files: File[]): Promise<{ title: string; category_id: number | null }> {
+    const images = await Promise.all(files.slice(0, 3).map(async f => toBase64(await compress(f, 1024, 0.7))));
+    return callFn('analyze', { images });
   },
   async createIncident(data: object, before: File[], after: File[]): Promise<number> {
     const [photos, after_photos] = await Promise.all([uploadPhotos(before, uid()), uploadPhotos(after, uid())]);

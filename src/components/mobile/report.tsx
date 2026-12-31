@@ -1,7 +1,8 @@
 'use client';
 // Báo bất thường: 1 Chụp ảnh → 2 Thông tin → 3 Cải thiện
-import { ArrowRight, Camera, Check, CircleCheck, Image as ImageIcon, Lock, Send, UserPlus, Wrench } from 'lucide-react';
-import { useRef, useState, type FormEvent } from 'react';
+import { ArrowRight, Camera, Check, CircleCheck, Image as ImageIcon, Lock, Send, Sparkles, UserPlus, Wrench } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { CONFIG } from '@/lib/config';
 import { db } from '@/lib/db';
 import { code, errText, isoDay, SEVERITY } from '@/lib/format';
 import { go } from '@/lib/hooks';
@@ -11,6 +12,13 @@ import { toast } from '../overlays';
 import { useSession } from '../session';
 import { Blank, Options, SeverityMark } from '../ui';
 
+type AiState = { state: 'idle' | 'busy' | 'done' | 'none' | 'fail'; msg?: string };
+function AiNote({ state, msg, onRetry }: AiState & { onRetry: () => void }) {
+  if (state === 'idle') return null;
+  const text = { busy: 'AI đang xem ảnh...', done: 'AI đã điền tên và loại bất thường. Hãy kiểm tra lại, sai thì sửa.', none: 'AI không nhận ra bất thường trong ảnh. Hãy tự điền hoặc chụp rõ hơn.', fail: `${msg}. Hãy tự điền, vẫn gửi được bình thường.` }[state];
+  return <div className="note ai" role="status"><Sparkles className="ic" /><div>{text}{state !== 'busy' && <div><button type="button" className="btn small" onClick={onRetry}>Phân tích lại</button></div>}</div></div>;
+}
+
 export function Report({ initial, onSent }: { initial: File[]; onSent: () => void }) {
   const { me: { user }, loc, users } = useSession();
   const [step, setStep] = useState(initial.length ? 2 : 1);
@@ -18,6 +26,31 @@ export function Report({ initial, onSent }: { initial: File[]; onSent: () => voi
   const [zone, setZone] = useState(''), [building, setBuilding] = useState('');
   const [mode, setMode] = useState<'self' | 'assign' | null>(null), [tags, setTags] = useState<string[]>([]), [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
+  const [ai, setAi] = useState<AiState>({ state: 'idle' }), turn = useRef(0), filled = useRef<Record<string, string>>({});
+  /** Điền giúp một ô, nhưng không đè lên chữ người dùng đã tự nhập */
+  const fill = (name: string, value: string) => {
+    const el = form.current?.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement | null;
+    if (!el || (el.value && el.value !== filled.current[name])) return;
+    el.value = value; filled.current[name] = el.value;
+  };
+  const stopAi = () => { turn.current++; setAi({ state: 'idle' }); };
+  const analyze = async (files: File[]) => {
+    const n = ++turn.current;
+    setAi({ state: 'busy' });
+    try {
+      const r = await db.analyze(files);
+      if (n !== turn.current) return; // đã đổi ảnh hoặc sang bước sau
+      fill('title', r.title); fill('category_id', String(r.category_id ?? ''));
+      setAi({ state: r.title || r.category_id ? 'done' : 'none' });
+    } catch (e) { if (n === turn.current) setAi({ state: 'fail', msg: errText(e) }); }
+  };
+  // Có ảnh đầu tiên thì phân tích ngay; bỏ hết ảnh thì xóa phần AI đã điền
+  const hasPhoto = before.length > 0;
+  useEffect(() => {
+    if (!CONFIG.aiAnalyze) return;
+    if (hasPhoto) analyze(before);
+    else { stopAi(); fill('title', ''); fill('category_id', ''); }
+  }, [hasPhoto]);
   if (!user.can_report && user.role !== 'admin') return <Blank icon={Lock}>Tài khoản chưa được cấp quyền báo bất thường. Liên hệ quản lý.</Blank>;
 
   const show = (n: number) => { setStep(n); window.scrollTo(0, 0); };
@@ -26,6 +59,7 @@ export function Report({ initial, onSent }: { initial: File[]; onSent: () => voi
     const f = new FormData(form.current!), focus = (name: string) => (form.current!.elements.namedItem(name) as HTMLElement).focus();
     if (!String(f.get('title')).trim()) { toast('Hãy ghi bất thường là gì', true); return focus('title'); }
     if (!zone) { toast('Hãy chọn vị trí (khu)', true); return focus('zone_id'); }
+    if (ai.state === 'busy') stopAi(); // đã tự điền xong, không để AI đổi sau lưng
     show(3);
   };
   const submit = async (e: FormEvent) => {
@@ -51,7 +85,9 @@ export function Report({ initial, onSent }: { initial: File[]; onSent: () => voi
       <section hidden={step !== 2}>
         <div style={{ margin: '6px 0 12px' }}><Thumbs files={before} onChange={f => f.length ? setBefore(f) : takeBefore(f)} /></div>
         <PhotoButton files={before} onChange={setBefore} camera className="btn small"><Camera className="ic s" />Chụp thêm</PhotoButton>
+        {CONFIG.aiAnalyze && <AiNote {...ai} onRetry={() => analyze(before)} />}
         <label className="l" htmlFor="n1">Bất thường là gì? <em>*</em></label><input id="n1" name="title" placeholder="VD: Rò rỉ nước, cửa thoát hiểm bị khóa" />
+        <label className="l" htmlFor="n2">Loại bất thường</label><select id="n2" name="category_id"><Options list={loc.categories} empty="Chọn loại" /></select>
         <label className="l">Vị trí <em>*</em></label>
         <div className="grid3">
           <select name="zone_id" aria-label="Khu" value={zone} onChange={e => { setZone(e.target.value); setBuilding(''); }}><Options list={loc.zones} empty="Khu" /></select>
@@ -60,7 +96,6 @@ export function Report({ initial, onSent }: { initial: File[]; onSent: () => voi
         <input name="location_note" placeholder="Vị trí cụ thể (phòng, hành lang)" aria-label="Vị trí cụ thể" />
         <label className="l">Mức độ</label>
         <div className="sevpick">{(Object.keys(SEVERITY) as Severity[]).map(k => <label key={k}><input type="radio" name="severity" value={k} defaultChecked={k === 'normal'} /><SeverityMark s={k} /></label>)}</div>
-        <label className="l" htmlFor="n2">Loại bất thường</label><select id="n2" name="category_id"><Options list={loc.categories} empty="Chọn loại" /></select>
         <label className="l" htmlFor="n3">Bộ phận phụ trách</label><select id="n3" name="department_id"><Options list={loc.departments} empty="Chọn bộ phận" /></select>
         <label className="l" htmlFor="n4">Mô tả thêm</label><textarea id="n4" name="description" rows={2} />
         <button type="button" className="btn primary big" onClick={next}>Tiếp tục<ArrowRight className="ic" /></button>
